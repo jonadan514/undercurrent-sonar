@@ -1,0 +1,31 @@
+name: Report Label Outcomes
+
+# 읽기 전용 - 테마 라벨(또는 다른 신호 종류) 사후 확인을 한 건씩(2026-11-30).
+on:
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: "신호 종류(기본 theme_label, 예: theme_busier)"
+        required: false
+        default: "theme_label"
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - run: pip install -r requirements.txt
+      - env:
+          TURSO_DATA_URL: ${{ secrets.TURSO_DATA_URL }}
+          TURSO_DATA_TOKEN: ${{ secrets.TURSO_DATA_TOKEN }}
+          PYTHONUNBUFFERED: "1"
+          KIND: ${{ inputs.kind }}
+        run: python scripts/report_label_outcomes.py --kind "${KIND:-theme_label}"
