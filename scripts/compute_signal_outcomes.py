@@ -181,7 +181,9 @@ def main() -> int:
         for h in HORIZONS:
             if kind in THEME_KINDS:   # 테마 신호는 소속 기업 중앙값(theme_label 2026-11-15)
                 members = json.loads(detail).get("members", [])
-                vals[f"ret_{h}d"], n_priced = median_return([fwd_return(series(market, m), week, h, today) for m in members])
+                vals[f"ret_{h}d"], n = median_return([fwd_return(series(market, m), week, h, today) for m in members])
+                # 기간마다 센 수 중 큰 것(2026-11-30) - 예전엔 마지막(12주, 아직 기간 전이면 0)으로 덮여 4주 결과가 있어도 0으로 남았다
+                n_priced = max(n_priced or 0, n)
             else:
                 vals[f"ret_{h}d"] = fwd_return(series(market, symbol), week, h, today)
             vals[f"bench_{h}d"] = fwd_return(series(market, BENCH[market]), week, h, today)
@@ -190,7 +192,8 @@ def main() -> int:
             f"VALUES (?, ?, ?, ?, {', '.join('?' for _ in COLS)}, ?, datetime('now')) "
             f"ON CONFLICT(week, kind, market, symbol) DO UPDATE SET "
             + ", ".join(f"{c} = COALESCE(signal_outcomes.{c}, excluded.{c})" for c in COLS)
-            + ", n_priced = COALESCE(signal_outcomes.n_priced, excluded.n_priced), updated_at = datetime('now')",
+            + ", n_priced = CASE WHEN excluded.n_priced > COALESCE(signal_outcomes.n_priced, -1) THEN excluded.n_priced "
+              "ELSE signal_outcomes.n_priced END, updated_at = datetime('now')",
             (week, kind, market, symbol, *[vals[c] for c in COLS], n_priced))
         filled += int(vals[f"ret_{HORIZONS[0]}d"] is not None)
     conn.commit()
