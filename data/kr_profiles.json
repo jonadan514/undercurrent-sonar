@@ -6369,5 +6369,23 @@
   "sector": "Industrials",
   "summary": "TYM Corporation manufactures and sells agriculture machineries, cigarette filters, and other related products in South Korea and internation",
   "summary_long": "TYM Corporation manufactures and sells agriculture machineries, cigarette filters, and other related products in South Korea and internationally. The products include tractors and engines. Its tractors are used in arable farming, clearing, construction, land and forestry, landscaping, livestock and poultry, material handling, and snow cleaning sectors. The company was formerly known as Tong Yang Moolsan Co., Ltd. and changed its name to TYM Corporation in March 2021. TYM Corporation was founded in 1951 and is headquartered in Seoul, South Korea."
+ },
+ "203650": {
+  "industry": "Software - Infrastructure",
+  "sector": "Technology",
+  "summary": "Dream Security co., Ltd., an authentication security company, offers authentication and security solutions. It provides authentication, inte",
+  "summary_long": "Dream Security co., Ltd., an authentication security company, offers authentication and security solutions. It provides authentication, integrity, confidentiality, and non-repudiation through PKI infrastructure, such as Magic RootCA, Magic CA, Magic RA, Magic OCSP, Magic SCVP, Magic TSA, and Magic LTVS; cryptographic technologies, including verified cryptographic modules and quantum-resistant cryptography for quantum computer environments, which include Magic Crypto, Magic QCrypto, Magic TLS for PQC, and Magic QKMI; data security through encryption key management comprising key to key data encryption and decryption, Magic DBPlus, Magic KMS, and Magic CryptoBox; mobile security solutions to protect key information in the mobile environment and provide a secure smartphone environment through user authentication, such as Magic mVaccine, Magic TrustAPP, Magic vKeypad, Magic MRS, Magic xSign, Magic SE, and Magic mOTP; convenience, security, and efficiency through user authentication and access rights, such as Magic Line for Web, Magic FIDO, Secu Face, Magic DID, Magic SDP, Magic SSO, Magic EAM, Magic IAM, and Magic MFA; and an e-paperless environment by incorporating electronic document security technology into PKI, such as Magic TSA AR, Magic LineMD, Magic XMLSecurity, and Magic DVCS. The company also offers security solutions, including private authentication system, quantum cryptography, authenticity of electronic documents, and dream matter certification. In addition, it offers zero trust, a solution that creates a safe work environment through pre-authentication and post-connection; and multifactor authentication solutions. Further, the company provides services, including mobile phone verification, integrated relay for simple authentication, dream certification, smart joint authentication, and face recognition. Dream Security co., Ltd. was founded in 1998 and is based in Seoul, South Korea."
+ },
+ "053300": {
+  "industry": "Information Technology Services",
+  "sector": "Technology",
+  "summary": "Korea Information Certificate Authority, Inc. provides certification and authentication services worldwide. Its solutions include public key",
+  "summary_long": "Korea Information Certificate Authority, Inc. provides certification and authentication services worldwide. Its solutions include public key infrastructure, document signing, and bio authentication. The company was founded in 1999 and is headquartered in Seongnam-si, South Korea."
+ },
+ "101930": {
+  "industry": "Aerospace & Defense",
+  "sector": "Industrials",
+  "summary": "Inhwa Precision Co., Ltd manufactures and sells marine engine parts, automobile parts, metal forming machines, and metal structural material",
+  "summary_long": "Inhwa Precision Co., Ltd manufactures and sells marine engine parts, automobile parts, metal forming machines, and metal structural materials in South Korea and internationally. The company offers marine engine parts, such as cylinder covers and frames, bed plates, frame boxes, base frames, camshaft frame, common beds, and medium speed engine base frames; and machinery facilities and suspension bridge parts. It also provides power generation equipment parts; automotive parts; and heat exchangers for boilers, pressure vessels, and heat recovery steam generators, as well as engages in the real estate development business. The company was founded in 1999 and is headquartered in Changwon-si, South Korea."
  }
 }
