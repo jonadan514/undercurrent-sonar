@@ -158,3 +158,12 @@ def test_paragraph_specs_only_for_present_groups():
     specs = paragraph_specs(SEPT_FACTS)
     assert len(specs) == 2 and "워치리스트" in specs[0] and "기업 지도" not in specs[0]
     assert "다음 달" in specs[1] and "회고" not in specs[1]
+
+
+def test_fix_double_subject_uses_topic_marker():
+    """'A가 실적이 …' 주어 겹침을 'A는 실적이 …'로(2026-12-07 11월 보고서)."""
+    import generate_monthly_report as mr
+    assert mr.fix_double_subject("전력망·송배전이 실적이 크게 오르면서") == "전력망·송배전은 실적이 크게 오르면서"
+    assert mr.fix_double_subject("조선이 주가가 내렸다") == "조선은 주가가 내렸다"
+    assert mr.fix_double_subject("데이터센터 냉각이 뉴스가 늘었다") == "데이터센터 냉각은 뉴스가 늘었다"
+    assert mr.fix_double_subject("조선은 실적이 내렸다") == "조선은 실적이 내렸다"   # 이미 맞는 문장은 그대로

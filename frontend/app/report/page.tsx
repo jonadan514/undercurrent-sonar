@@ -479,7 +479,8 @@ function MonthGlance({ r }: { r: Report }) {
         ...(mine.length ? [<>내 관심 실적 발표 {mine.map((x, i) => (
           <span key={x.symbol}>{i > 0 && ", "}<StockLink market={x.market} symbol={x.symbol} style={{ color: "var(--text-primary)" }}>{nameOf(x.market, x.symbol, x.name)}</StockLink> {md(x.date)}</span>
         ))}</>] : []),
-      ]) : <span style={FAINT}>표시할 일정 없음</span>)}
+      ]) : r.calendar.earnings_total ? <span style={MUTED}>실적 발표 {r.calendar.earnings_total}곳 (후보·테마 소속 - 아래 일정 칸)</span>
+        : <span style={FAINT}>표시할 일정 없음</span>)}
     </Section>
   );
 }

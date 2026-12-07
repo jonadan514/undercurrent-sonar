@@ -513,7 +513,7 @@ def summary_facts(r: dict) -> list[str]:
             facts.append(f"{MK[mk]} 시장 환경: {flow}")
     for mk in ("KR", "US"):   # 한국 테마·미국 테마를 따로 묶는다 - 한 문장에 섞어 미국 테마가 '한국의 …'로 읽혔다(11/7)
         sub: list[str] = []
-        for t in [x for x in r["themes"]["labeled"][:8] if x["market"] == mk]:
+        for t in [x for x in r["themes"]["labeled"][:LABELED_MAX] if x["market"] == mk]:
             parts = [f"{when_in_month(weeks, x['week'])} '{LABEL_KO.get(x['label'], x['label'])}'" for x in t["labels"]]
             if len(t["labels"]) == 1:
                 parts[0] += "(이 한 주에만)"
@@ -523,7 +523,7 @@ def summary_facts(r: dict) -> list[str]:
                        + (f" (라벨 뜻: {' / '.join(means)})" if means else "")
                        + f" · 월말 기준 뉴스 {ARROW_KO.get(last.get('news') or 'na')}, 실적 {ARROW_KO.get(last.get('earn') or 'na')}, "
                          f"주가 {ARROW_KO.get(last.get('price') or 'na')}")
-        for t in [x for x in r["themes"]["earn_turns"][:6] if x["market"] == mk]:
+        for t in [x for x in r["themes"]["earn_turns"][:EARN_TURNS_MAX] if x["market"] == mk]:
             sub.append(f"{MK[mk]} {t['theme']} 실적(소속 기업 실적 흐름): 월초 {ARROW_KO.get(t['from'], t['from'])} → 월말 {ARROW_KO.get(t['to'], t['to'])}"
                        " - 주가가 아니라 실적 이야기")
         for n in [x for x in (r.get("news") or [])[:6] if x["market"] == mk]:
@@ -594,11 +594,28 @@ RULES = ("[지킬 것] 위 사실에 없는 내용은 쓰지 않는다. 기사 �
          "쓰지 않는다. 숫자는 쓰지 않는다. 존댓말이 아닌 '~다' 기사체.\n")
 
 
+# 요약에 넘길 테마 수(2026-12-07): 8·6이던 상한에 11월 라벨 9·실적 변화 8이 걸려 마지막 주 라벨이 요약에서 통째로 빠졌다
+LABELED_MAX = 12
+EARN_TURNS_MAX = 10
+# 'A가 실적이 …' 주어 겹침(2026-12-07 11월 보고서 '전력망·송배전이 실적이 크게 오르면서') - 프롬프트 규칙만으로는 다시 나와 코드로 고친다
+_DOUBLE_SUBJ_RE = re.compile(r"([가-힣A-Za-z0-9·]+)(이|가) (실적|주가|뉴스)(이|가) ")
+
+
+def fix_double_subject(text: str) -> str:
+    def rep(m: re.Match) -> str:
+        last = m.group(1)[-1]
+        b = wb._has_batchim(last)
+        if b is None:   # 한글이 아닌 끝 글자는 손대지 않는다
+            return m.group(0)
+        return f"{m.group(1)}{'은' if b else '는'} {m.group(3)}{m.group(4)} "
+    return _DOUBLE_SUBJ_RE.sub(rep, text)
+
+
 def _clean_paras(out) -> list[str]:
     paras = (out or {}).get("paragraphs") or []
     if isinstance(paras, str):
         paras = [paras]
-    return [p for p in (_drop_eval(wb.strip_numeric_sentences(wb.strip_speculation(wb.fix_passive(str(x))))) for x in paras) if p]
+    return [p for p in (_drop_eval(wb.strip_numeric_sentences(wb.strip_speculation(wb.fix_passive(fix_double_subject(str(x)))))) for x in paras) if p]
 
 
 _EVAL_RE = re.compile(r"주목|눈여겨|관심을 끌|기대를 모|중요한 (일정|대목|변수)|가늠할 수 있")
@@ -819,7 +836,7 @@ def build(month: str, use_gpt: bool = True) -> dict:
         "calendar": calendar_section(nstart, nend, nm),
     }
     r["summary_facts"] = summary_facts(r)
-    req = list(dict.fromkeys([t["theme"] for t in themes["labeled"][:8]] + [f"{t['theme']}|실적" for t in themes["earn_turns"][:6]]))
+    req = list(dict.fromkeys([t["theme"] for t in themes["labeled"][:LABELED_MAX]] + [f"{t['theme']}|실적" for t in themes["earn_turns"][:EARN_TURNS_MAX]]))
     # 다음 달 칸도 빠지지 않게(평가 문장을 지우다 마감·내 관심 실적 발표 문장이 같이 빠졌다) - 이름 검사 목록에 같이 넣는다
     if r["calendar"]["deadlines"]:
         req.append("마감")
