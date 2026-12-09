@@ -490,6 +490,7 @@ function paraLabel(p: string): string {
   const first = p.split(/(?<=다\.)\s/)[0];
   const t: string[] = [];
   if (/시장은|시장 환경/.test(first)) t.push("시장");
+  if (p.includes("소속 기업 실적 흐름이 월초와 월말 사이에")) return "실적 축 변화";   // 코드가 쓰는 문단(2026-12-09)
   if (p.includes("한국에서는")) t.push("한국 테마");
   if (p.includes("미국에서는")) t.push("미국 테마");
   if (!t.some((x) => x.endsWith("테마")) && /테마별로는/.test(p)) t.push("테마");

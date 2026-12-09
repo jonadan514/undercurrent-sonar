@@ -38,7 +38,7 @@ permissions:
 jobs:
   collect:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45   # DART 목록 호출이 막히면 3분씩 두 번 쉬었다 다시(2026-12-09)
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

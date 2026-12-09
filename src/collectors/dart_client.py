@@ -240,6 +240,28 @@ def business_overview(rcept_no: str, max_chars: int = 2500) -> str | None:
 
 # ── 공시 목록·원문 표 (2026-10-17, 공급계약·잠정실적 알림) ─────────────
 
+# 목록 호출이 연결 문제로 끝내 실패하면 몇 분 쉬었다 다시(2026-12-09) - 12/5 한국 공시·12/8 내부자 매수 정기 실행이
+# 첫 목록 호출 ConnectTimeout 한 번으로 통째로 실패했다(다음 실행은 정상). 종목마다 부르는 호출엔 넣지 않는다(쉬는 시간이 곱해진다).
+LIST_DOWN_PAUSES = 2
+LIST_DOWN_PAUSE_SEC = 180
+_CONN_ERRORS = ("ConnectTimeout", "ReadTimeout", "Timeout", "ConnectionError", "HTTP 5", "HTTP 429")
+
+
+def _get_list(params: dict, pauses: int | None = None, pause_sec: int | None = None):
+    pauses = LIST_DOWN_PAUSES if pauses is None else pauses
+    pause_sec = LIST_DOWN_PAUSE_SEC if pause_sec is None else pause_sec
+    for round_ in range(pauses + 1):
+        try:
+            return _get("list.json", params)
+        except DartKeyError:
+            raise
+        except RuntimeError as e:
+            if round_ >= pauses or not any(c in str(e) for c in _CONN_ERRORS):
+                raise
+            print(f"[dart] 목록 호출 실패({e}) - {pause_sec // 60}분 쉬었다 다시 ({round_ + 1}/{pauses})", flush=True)
+            time.sleep(pause_sec)
+
+
 def list_disclosures(bgn_de: str, end_de: str, pblntf_ty: str = "I", max_pages: int = 40,
                      pblntf_detail_ty: str | None = None) -> list[dict]:
     """기간 안의 전체 공시 목록(기업 지정 없음 - DART는 이때 기간 3개월까지). pblntf_ty I = 거래소공시.
@@ -251,7 +273,7 @@ def list_disclosures(bgn_de: str, end_de: str, pblntf_ty: str = "I", max_pages: 
         params = {"bgn_de": bgn_de, "end_de": end_de, "pblntf_ty": pblntf_ty, "page_no": str(page), "page_count": "100"}
         if pblntf_detail_ty:
             params["pblntf_detail_ty"] = pblntf_detail_ty
-        data = _get("list.json", params)
+        data = _get_list(params)
         out.extend(data.get("list") or [])
         total_page = int(data.get("total_page") or 1)
         if page >= total_page:

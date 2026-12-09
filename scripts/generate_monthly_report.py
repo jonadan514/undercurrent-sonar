@@ -501,6 +501,25 @@ def market_lead(r: dict) -> str:
     return f"이달 {'미국' if us else '한국'} 시장은 {one}." if one else ""
 
 
+def earn_turn_paragraph(r: dict) -> str:
+    """실적 축이 바뀐 테마 문단은 코드가 쓴다(2026-12-09) - 11월 재생성에서 GPT가 '의료기기와 조선, 항공우주·위성은 실적이 월초 크게 오름에서
+    월말 내림으로'처럼 출발점이 다른 테마를 한데 묶어 조선(오름→내림)을 틀리게 썼다. 같은 방향끼리 묶어 정해진 말만 쓴다(숫자 없음)."""
+    out = []
+    for mk in ("KR", "US"):
+        groups: dict[tuple[str, str], list[str]] = {}
+        for t in r["themes"]["earn_turns"]:
+            if t["market"] == mk:
+                groups.setdefault((t.get("from") or "na", t.get("to") or "na"), []).append(t["theme"])
+        if not groups:
+            continue
+        parts = []
+        for (a, b), names in groups.items():
+            fa, tb = ARROW_KO.get(a, a), ARROW_KO.get(b, b)
+            parts.append(f"{', '.join(names)}{_josa(names[-1], '은는')} {fa}에서 {tb}{_ro(tb)}")
+        out.append(f"{MK[mk]}에서는 소속 기업 실적 흐름이 월초와 월말 사이에 바뀐 테마가 있었다. " + ", ".join(parts) + " 바뀌었다.")
+    return " ".join(out)
+
+
 def summary_facts(r: dict) -> list[str]:
     """요약에 넘길 사실 - 칸 순서대로 [머리]를 붙여 묶는다. 숫자는 넘기지 않는다(기사 제목 속 숫자는 문장째 걸러진다)."""
     facts: list[str] = []
@@ -655,7 +674,7 @@ def paragraph_specs(facts: list[str]) -> list[str]:
     specs = []
     if has_theme:
         specs.append("테마 흐름(시장 환경 문장은 코드가 문단 맨 앞에 따로 붙이니 쓰지 말고, '테마별로는'이나 '한국에서는'처럼 테마부터 시작한다. "
-                     "라벨이 붙은 테마는 라벨 뜻을 풀어서, 실적 축이 바뀐 테마는 테마마다 방향까지, 주요 기사 제목이 다룬 내용). "
+                     "라벨이 붙은 테마는 라벨 뜻을 풀어서, 주요 기사 제목이 다룬 내용. 실적 축이 바뀐 테마 문단은 코드가 따로 붙이니 쓰지 않는다). "
                      "테마는 [테마 - 한국]과 [테마 - 미국]을 따로 문장으로 쓰고, 한 문장에 두 나라 테마를 섞지 않는다('한국에서는 …', '미국에서는 …'처럼).")
     if has_map or has_list:
         specs.append(" · ".join(x for x in ("기업 지도(소속 기업에 생긴 일, 비어 있는 구간)" if has_map else "",
@@ -836,17 +855,23 @@ def build(month: str, use_gpt: bool = True) -> dict:
         "calendar": calendar_section(nstart, nend, nm),
     }
     r["summary_facts"] = summary_facts(r)
-    req = list(dict.fromkeys([t["theme"] for t in themes["labeled"][:LABELED_MAX]] + [f"{t['theme']}|실적" for t in themes["earn_turns"][:EARN_TURNS_MAX]]))
+    # 실적 축 변화는 earn_turn_paragraph가 쓰니 GPT 필수 목록·사실에서 뺀다(2026-12-09)
+    req = list(dict.fromkeys([t["theme"] for t in themes["labeled"][:LABELED_MAX]]))
     # 다음 달 칸도 빠지지 않게(평가 문장을 지우다 마감·내 관심 실적 발표 문장이 같이 빠졌다) - 이름 검사 목록에 같이 넣는다
     if r["calendar"]["deadlines"]:
         req.append("마감")
     req += [x["name"] for x in r["calendar"]["earnings"] if "내 관심" in x["tags"]][:1]
     # 시장 환경은 market_lead가 쓰니 GPT에는 넘기지 않는다(두 번 쓰거나 뭉갠다)
-    gpt_facts = [f for f in r["summary_facts"] if not (f == "[시장]" or f.startswith(("미국 시장 환경", "한국 시장 환경")))]
+    gpt_facts = [f for f in r["summary_facts"] if not (f == "[시장]" or f.startswith(("미국 시장 환경", "한국 시장 환경"))
+                                                       or "실적(소속 기업 실적 흐름)" in f)]
     titles = [a["title"] for n in r["news"] for a in n["articles"]]
     body = gpt_summary(gpt_facts, month, req, titles) if use_gpt else ""
     lead = market_lead(r)
     r["summary"] = (f"{lead} {body}" if lead else body) if body else ""
+    earn = earn_turn_paragraph(r)
+    if r["summary"] and earn:   # 첫 문단(시장·테마) 다음에 따로 한 문단
+        paras = r["summary"].split("\n\n")
+        r["summary"] = "\n\n".join(paras[:1] + [earn] + paras[1:])
     return r
 
 

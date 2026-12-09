@@ -167,3 +167,19 @@ def test_fix_double_subject_uses_topic_marker():
     assert mr.fix_double_subject("조선이 주가가 내렸다") == "조선은 주가가 내렸다"
     assert mr.fix_double_subject("데이터센터 냉각이 뉴스가 늘었다") == "데이터센터 냉각은 뉴스가 늘었다"
     assert mr.fix_double_subject("조선은 실적이 내렸다") == "조선은 실적이 내렸다"   # 이미 맞는 문장은 그대로
+
+
+def test_earn_turn_paragraph_groups_by_direction_without_mixing():
+    """실적 축 변화 문단은 코드가 - 출발점이 다른 테마를 한데 묶지 않는다(2026-12-09 조선 오름→내림이 '크게 오름'으로 섞임)."""
+    import generate_monthly_report as mr
+    r = {"themes": {"earn_turns": [
+        {"market": "KR", "theme": "의료기기", "from": "up2", "to": "down"},
+        {"market": "KR", "theme": "조선", "from": "up1", "to": "down"},
+        {"market": "KR", "theme": "항공우주·위성", "from": "up2", "to": "down"},
+        {"market": "KR", "theme": "2차전지", "from": "flat", "to": "up1"}]}}
+    t = mr.earn_turn_paragraph(r)
+    assert t.startswith("한국에서는 소속 기업 실적 흐름이")
+    assert "의료기기, 항공우주·위성은 크게 오름에서 내림으로" in t
+    assert "조선은 오름에서 내림으로" in t and "2차전지는 보합에서 오름으로" in t
+    assert t.endswith("바뀌었다.") and "미국" not in t
+    assert mr.earn_turn_paragraph({"themes": {"earn_turns": []}}) == ""

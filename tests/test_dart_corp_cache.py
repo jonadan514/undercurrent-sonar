@@ -127,3 +127,26 @@ def test_다운로드가_실패하면_기존_캐시를_지우지_않는다(tmp_p
     with pytest.raises(RuntimeError):
         dc.load_corp_codes(cache)
     assert json.loads(cache.read_text(encoding="utf-8")) == {"AAA": "1"}
+
+
+def test_list_call_pauses_on_connection_error_then_succeeds(monkeypatch):
+    """목록 호출이 연결 문제로 실패하면 쉬었다 다시(2026-12-09) - 키 오류·다른 오류는 바로 올린다."""
+    from collectors import dart_client as dc
+    calls = {"n": 0}
+
+    def fake_get(path, params, **kw):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            raise RuntimeError("DART 호출 실패 list.json: ConnectTimeout")
+        return {"status": "000", "list": [{"rcept_no": "1"}], "total_page": 1}
+    monkeypatch.setattr(dc, "_get", fake_get)
+    monkeypatch.setattr(dc.time, "sleep", lambda s: None)
+    assert dc._get_list({}, pauses=2, pause_sec=0)["list"] == [{"rcept_no": "1"}]
+    assert calls["n"] == 3
+
+    def bad(path, params, **kw):
+        raise RuntimeError("DART 오류 status=100 잘못된 값")
+    monkeypatch.setattr(dc, "_get", bad)
+    import pytest
+    with pytest.raises(RuntimeError):
+        dc._get_list({}, pauses=2, pause_sec=0)
