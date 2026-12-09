@@ -183,3 +183,23 @@ def test_earn_turn_paragraph_groups_by_direction_without_mixing():
     assert "조선은 오름에서 내림으로" in t and "2차전지는 보합에서 오름으로" in t
     assert t.endswith("바뀌었다.") and "미국" not in t
     assert mr.earn_turn_paragraph({"themes": {"earn_turns": []}}) == ""
+
+
+def test_label_sentences_keep_each_label_separate():
+    """라벨 문장은 코드가 - 다른 라벨을 '숨은 강세'로 묶지 않고, 붙은 주를 괄호로(2026-12-09)."""
+    import generate_monthly_report as mr
+    r = {"weeks": ["2026-11-02", "2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"], "themes": {"labeled": [
+        {"market": "US", "theme": "AI 소프트웨어·에이전트", "labels": [{"week": "2026-11-02", "label": "Quiet Strength"},
+                                                                {"week": "2026-11-09", "label": "Quiet Strength"}]},
+        {"market": "US", "theme": "반도체 장비·소재", "labels": [{"week": "2026-11-16", "label": "Quiet Recovery"}]},
+        {"market": "KR", "theme": "K-뷰티", "labels": [{"week": "2026-11-02", "label": "Quiet Strength"}]}], "earn_turns": []}}
+    t = mr.label_sentences(r)
+    assert t.startswith("한국에서는 '숨은 강세'(") and "K-뷰티(첫째 주)에 붙었다." in t
+    assert "AI 소프트웨어·에이전트(첫째·둘째 주)" in t and "'숨은 회복'(" in t and "반도체 장비·소재(셋째 주)" in t
+    assert t.count("실적은 크게 좋아졌는데") == 1   # 뜻풀이는 처음 한 번만
+
+
+def test_company_map_term_is_grounded_when_map_facts_exist():
+    import generate_monthly_report as mr
+    facts = ["[기업]", "한국 K-뷰티 소속 기업에 이달 생긴 일: LG생활건강 내부자 매수"]
+    assert "기업 지도" not in mr.ungrounded("기업 지도에서는 LG생활건강의 내부자 매수가 있었다.", facts)

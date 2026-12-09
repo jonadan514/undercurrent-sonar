@@ -501,6 +501,40 @@ def market_lead(r: dict) -> str:
     return f"이달 {'미국' if us else '한국'} 시장은 {one}." if one else ""
 
 
+def _weeks_phrase(weeks: list[str], ws: list[str]) -> str:
+    """['첫째 주','둘째 주'] -> '첫째·둘째 주'."""
+    ords = [ordinal_week(weeks, w) for w in sorted(ws)]
+    if len(ords) == 1:
+        return ords[0]
+    return "·".join(o.replace(" 주", "") for o in ords[:-1]) + "·" + ords[-1]
+
+
+def label_sentences(r: dict) -> str:
+    """라벨 문장도 코드가 쓴다(2026-12-09) - 11월 재생성에서 GPT가 반도체 장비(숨은 회복)·특수가스(동반 상승)까지 '숨은 강세'로 묶고
+    미국 재생에너지 동반 상승을 빼먹었다. 시장마다 라벨 하나에 한 문장, 붙은 주를 괄호로. 숫자·평가 없음."""
+    weeks = r.get("weeks") or []
+    out = []
+    seen: set[str] = set()   # 뜻풀이는 처음 한 번만
+    for mk in ("KR", "US"):
+        by_label: dict[str, list[str]] = {}
+        for t in r["themes"]["labeled"]:
+            if t["market"] != mk:
+                continue
+            ws: dict[str, list[str]] = {}
+            for x in t.get("labels") or []:
+                ws.setdefault(x["label"], []).append(x["week"])
+            for lab, wl in ws.items():
+                by_label.setdefault(lab, []).append(f"{t['theme']}({_weeks_phrase(weeks, wl)})")
+        sents = []
+        for lab, items in by_label.items():
+            mean = "" if lab in seen else wb.LABEL_MEANING.get(lab, "").split(" - ")[0]
+            seen.add(lab)
+            sents.append(f"'{LABEL_KO.get(lab, lab)}'" + (f"({mean})" if mean else "") + f" 라벨은 {', '.join(items)}에 붙었다.")
+        if sents:
+            out.append(f"{MK[mk]}에서는 " + " ".join(sents))
+    return " ".join(out)
+
+
 def earn_turn_paragraph(r: dict) -> str:
     """실적 축이 바뀐 테마 문단은 코드가 쓴다(2026-12-09) - 11월 재생성에서 GPT가 '의료기기와 조선, 항공우주·위성은 실적이 월초 크게 오름에서
     월말 내림으로'처럼 출발점이 다른 테마를 한데 묶어 조선(오름→내림)을 틀리게 썼다. 같은 방향끼리 묶어 정해진 말만 쓴다(숫자 없음)."""
@@ -674,7 +708,7 @@ def paragraph_specs(facts: list[str]) -> list[str]:
     specs = []
     if has_theme:
         specs.append("테마 흐름(시장 환경 문장은 코드가 문단 맨 앞에 따로 붙이니 쓰지 말고, '테마별로는'이나 '한국에서는'처럼 테마부터 시작한다. "
-                     "라벨이 붙은 테마는 라벨 뜻을 풀어서, 주요 기사 제목이 다룬 내용. 실적 축이 바뀐 테마 문단은 코드가 따로 붙이니 쓰지 않는다). "
+                     "테마별 주요 기사 제목이 다룬 내용만. 라벨 이름·뜻과 실적 축 변화 문장은 코드가 따로 붙이니 쓰지 않는다). "
                      "테마는 [테마 - 한국]과 [테마 - 미국]을 따로 문장으로 쓰고, 한 문장에 두 나라 테마를 섞지 않는다('한국에서는 …', '미국에서는 …'처럼).")
     if has_map or has_list:
         specs.append(" · ".join(x for x in ("기업 지도(소속 기업에 생긴 일, 비어 있는 구간)" if has_map else "",
@@ -705,6 +739,8 @@ def ground_terms() -> list[str]:
 def ungrounded(text: str, facts: list[str]) -> list[str]:
     """요약에 나왔는데 사실 본문([머리] 줄 빼고)에는 없는 테마 이름·회고·기사 말."""
     body = " ".join(f for f in facts if not f.startswith("["))
+    if "소속 기업에 이달 생긴 일" in body or "가치사슬에서" in body:   # 칸 이름 '기업 지도'로 부르는 건 근거 있음(2026-12-09 문장째 빠졌다)
+        body += " 기업 지도"
     return sorted({t for t in ground_terms() if t in text and t not in body})
 
 
@@ -855,23 +891,21 @@ def build(month: str, use_gpt: bool = True) -> dict:
         "calendar": calendar_section(nstart, nend, nm),
     }
     r["summary_facts"] = summary_facts(r)
-    # 실적 축 변화는 earn_turn_paragraph가 쓰니 GPT 필수 목록·사실에서 뺀다(2026-12-09)
-    req = list(dict.fromkeys([t["theme"] for t in themes["labeled"][:LABELED_MAX]]))
+    # 라벨·실적 축 변화는 label_sentences·earn_turn_paragraph가 쓰니 GPT 필수 목록·사실에서 뺀다(2026-12-09)
+    req: list[str] = []
     # 다음 달 칸도 빠지지 않게(평가 문장을 지우다 마감·내 관심 실적 발표 문장이 같이 빠졌다) - 이름 검사 목록에 같이 넣는다
     if r["calendar"]["deadlines"]:
         req.append("마감")
     req += [x["name"] for x in r["calendar"]["earnings"] if "내 관심" in x["tags"]][:1]
     # 시장 환경은 market_lead가 쓰니 GPT에는 넘기지 않는다(두 번 쓰거나 뭉갠다)
     gpt_facts = [f for f in r["summary_facts"] if not (f == "[시장]" or f.startswith(("미국 시장 환경", "한국 시장 환경"))
-                                                       or "실적(소속 기업 실적 흐름)" in f)]
+                                                       or "실적(소속 기업 실적 흐름)" in f or " 라벨이 붙은 주: " in f)]
     titles = [a["title"] for n in r["news"] for a in n["articles"]]
     body = gpt_summary(gpt_facts, month, req, titles) if use_gpt else ""
-    lead = market_lead(r)
-    r["summary"] = (f"{lead} {body}" if lead else body) if body else ""
-    earn = earn_turn_paragraph(r)
-    if r["summary"] and earn:   # 첫 문단(시장·테마) 다음에 따로 한 문단
-        paras = r["summary"].split("\n\n")
-        r["summary"] = "\n\n".join(paras[:1] + [earn] + paras[1:])
+    # 코드가 쓰는 문단(시장 + 라벨, 실적 축 변화)을 앞에, GPT 문단(테마 기사·기업·회고)을 뒤에
+    head = " ".join(x for x in (market_lead(r), label_sentences(r)) if x)
+    paras = [x for x in (head, earn_turn_paragraph(r)) if x]
+    r["summary"] = "\n\n".join(paras + [x for x in body.split("\n\n") if x.strip()]) if body else ""
     return r
 
 
