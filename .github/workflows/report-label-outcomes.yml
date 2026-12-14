@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       kind:
-        description: "신호 종류(기본 theme_label, 예: theme_busier)"
+        description: "신호 종류(기본 theme_label, 예: theme_busier, all이면 전부 요약만)"
         required: false
         default: "theme_label"
 
