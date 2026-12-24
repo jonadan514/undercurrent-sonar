@@ -1,0 +1,29 @@
+name: KR Sources Probe
+
+# 읽기 전용(2026-12-24) - KRX 대체 출처(네이버 수급·ECOS 국고채·공공데이터포털 시세) 응답 형식 점검. DB에 쓰지 않는다.
+on:
+  workflow_dispatch:
+    inputs:
+      bizdate:
+        description: "네이버 기준일 YYYYMMDD(비우면 최근)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install --quiet requests
+      - env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/tools/probe_kr_sources.py "${{ inputs.bizdate }}"
