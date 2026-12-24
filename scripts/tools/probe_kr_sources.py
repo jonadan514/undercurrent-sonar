@@ -45,9 +45,9 @@ def datagokr():
 
 def npay():
     """네이버 증권 개편 뒤(Npay 증권) 지수 화면이 쓰는 JSON - 투자자별 매매동향(dealTrendInfos)이 있는지 본다."""
-    for path in ("api/index/KOSPI/integration", "api/index/KOSPI/dealTrend?pageSize=10", "api/index/KOSPI/trend?pageSize=10",
-                 "api/index/KOSPI/investorTrend?pageSize=10", "api/index/KOSPI/dealTrendInfos?pageSize=10",
-                 "api/index/KOSPI/price?pageSize=3&page=1"):
+    for path in ("api/index/KOSPI/trend?bizdate=20261215", "api/index/KOSPI/trend?bizdate=20261211",
+                 "api/index/KOSDAQ/trend?bizdate=20261215", "api/index/KOSPI/trend?bizdate=20261213",
+                 "api/index/KOSPI/trend?pageSize=10&startDateTime=202612110000&endDateTime=202612240000"):
         r = requests.get(f"https://m.stock.naver.com/{path}", headers=UA, timeout=20)
         t = r.text
         i = t.find("dealTrend")
