@@ -115,3 +115,26 @@ def test_소속_일부만_실패해도_건수는_NULL():
     arts = [{"url": "u1"}, {"url": "u2"}]
     assert member_news_count(arts, {"failed_members": []}) == 2
     assert member_news_count(arts, {"failed_members": ["NVDA: RuntimeError"]}) is None
+
+
+def test_목록이_아닌_응답은_0건이_아니라_failed(env, monkeypatch):
+    """2026-12-24: 오류 안내 같은 dict 응답을 0건으로 세지 않는다."""
+    feeds = {"NVDA": _Resp({"error": "You don't have access to this resource."})}
+    monkeypatch.setattr(tnc.requests, "get", _fake(feeds, []))
+    _, stats = tnc.collect_member_news({"ai": ["NVDA"]}, AFTER, BEFORE)["ai"]
+    assert stats["failed_members"] and "NVDA" in stats["failed_members"][0]
+
+
+def test_전부_0건이면_쉬었다_한번_더(env, monkeypatch):
+    """2026-12-24: 소속 기업이 모두 0건이면 수집 쪽 문제로 보고 한 번 더 받는다."""
+    monkeypatch.setattr(tnc, "ALL_EMPTY_MIN", 2)
+    monkeypatch.setattr(tnc, "ALL_EMPTY_PAUSE_SEC", 0)
+    calls = []
+    good = [{"id": 1, "url": "u1", "headline": "h", "datetime": _ts(date(2026, 9, 30)), "source": "s"}]
+
+    def get(url, params, timeout):
+        calls.append(params["symbol"])
+        return _Resp(good if len(calls) > 2 else [])
+    monkeypatch.setattr(tnc.requests, "get", get)
+    res = tnc.collect_member_news({"ai": ["NVDA", "AMD"]}, AFTER, BEFORE)
+    assert len(calls) == 4 and len(res["ai"][0]) == 1

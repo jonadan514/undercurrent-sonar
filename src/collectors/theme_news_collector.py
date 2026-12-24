@@ -442,15 +442,18 @@ def _fetch_finnhub_range(ticker: str, after: date, before: date) -> list[dict]:
                 raise RuntimeError("HTTP 429")
             resp.raise_for_status()
             data = resp.json()
+            if not isinstance(data, list):
+                # 2026-12-24: 12/21 정기 실행에서 197종목 전부 0건 - 목록이 아닌 응답(오류 안내 등)을 0건으로 셌을 수 있다. 실패로 다룬다.
+                raise RuntimeError(f"목록이 아닌 응답: {str(data)[:150]}")
             break
         except Exception as e:  # noqa: BLE001
             last_err = e
             if attempt < len(FETCH_BACKOFF_SEC):
                 time.sleep(FETCH_BACKOFF_SEC[attempt])
     else:
-        raise RuntimeError(f"Finnhub 조회 실패({ticker} {after}~{before}): {type(last_err).__name__}")
+        raise RuntimeError(f"Finnhub 조회 실패({ticker} {after}~{before}): {type(last_err).__name__} {str(last_err)[:150]}")
     out = []
-    for it in data if isinstance(data, list) else []:
+    for it in data:
         url = it.get("url") or ""
         ts = it.get("datetime")
         if not url or not ts:
@@ -463,12 +466,11 @@ def _fetch_finnhub_range(ticker: str, after: date, before: date) -> list[dict]:
     return out
 
 
-def collect_member_news(members_by_theme: dict[str, list[str]], after: date, before: date
-                        ) -> dict[str, tuple[list[dict], dict]]:
-    """테마별 소속 기업 뉴스를 모아 기사 단위로 중복 제거한다.
+ALL_EMPTY_PAUSE_SEC = 600
+ALL_EMPTY_MIN = 20   # 종목이 이만큼 넘을 때만 '전부 0건'을 수집 문제로 본다
 
-    여러 테마에 같은 종목이 있으면 한 번만 조회한다. 반환: {theme_id: (기사 목록, 통계)}.
-    통계의 failed_members가 비어 있지 않으면 그 테마 건수는 불완전하다(쓰는 쪽이 NULL 처리)."""
+
+def _fetch_all_members(members_by_theme: dict[str, list[str]], after: date, before: date) -> dict:
     cache: dict[str, list[dict] | Exception] = {}
     for tickers in members_by_theme.values():
         for t in tickers:
@@ -479,6 +481,28 @@ def collect_member_news(members_by_theme: dict[str, list[str]], after: date, bef
             except Exception as e:  # noqa: BLE001
                 cache[t] = e
             time.sleep(FINNHUB_SLEEP_SEC)
+    return cache
+
+
+def _all_empty(cache: dict) -> bool:
+    return len(cache) >= ALL_EMPTY_MIN and all(isinstance(v, list) and not v for v in cache.values())
+
+
+def collect_member_news(members_by_theme: dict[str, list[str]], after: date, before: date
+                        ) -> dict[str, tuple[list[dict], dict]]:
+    """테마별 소속 기업 뉴스를 모아 기사 단위로 중복 제거한다.
+
+    여러 테마에 같은 종목이 있으면 한 번만 조회한다. 반환: {theme_id: (기사 목록, 통계)}.
+    통계의 failed_members가 비어 있지 않으면 그 테마 건수는 불완전하다(쓰는 쪽이 NULL 처리)."""
+    cache = _fetch_all_members(members_by_theme, after, before)
+    if _all_empty(cache):
+        # 2026-12-24: 12/21 정기 실행에서 197종목이 모두 0건(전주 수천 건) - Finnhub 쪽 일시 문제로 보고 쉬었다 한 번 더
+        print(f"[news] Finnhub 소속 기업 {len(cache)}종목이 모두 0건 - {ALL_EMPTY_PAUSE_SEC // 60}분 쉬었다 한 번 더 받는다", flush=True)
+        time.sleep(ALL_EMPTY_PAUSE_SEC)
+        cache = _fetch_all_members(members_by_theme, after, before)
+    errs = [v for v in cache.values() if isinstance(v, Exception)]
+    if errs:
+        print(f"[news] Finnhub 조회 실패 {len(errs)}종목 - 첫 오류: {str(errs[0])[:200]}", flush=True)
 
     result = {}
     for tid, tickers in members_by_theme.items():
