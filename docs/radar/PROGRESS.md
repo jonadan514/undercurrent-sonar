@@ -4104,6 +4104,14 @@ Q2 기준 데이터라 이른 상태로 보일 수 있지만 틀린 값은 아�
   (3) 실패로 안 잡힌 것: 12/21 미국 테마 뉴스(12/14 주) Finnhub 197종목 전부 0건 - 전 주는 정상(AI 반도체 2,258건), 수집 실패로 NULL 저장돼
   그 주 미국 뉴스 축·라벨은 na. 고침: 목록이 아닌 응답은 0건이 아니라 실패로(오류 내용 로그), 전 종목 0건이면 10분 쉬었다 한 번 더.
   12/14 주 미국 뉴스는 다시 모으지 않음(그 주 라벨·텔레그램은 이미 나감, 기준선은 한 주 빠진 채 계산). 한국 뉴스 축은 12/14 주부터 예정대로 재개.
+- 2026-12-24 KRX 대체(사용자: KRX가 정보 안 준다는 뉴스 - 확인 결과 12/25부터 통계 조회 로그인 폐지·구매 이력 없는 회원 일괄 파기,
+  Open API는 2027-01-29 종료). 같은 JSON 형식의 새 수집기 셋, 저장 스크립트는 그대로:
+  국고채 fetch_kr_treasury_ecos.py - 한국은행 ECOS 817Y002(국고채 3년 010200000·10년 010210000), 12/1 3년 3.693%로 KRX와 같은 값. 키 ECOS_API_KEY.
+  수급 fetch_kr_investor_flows_naver.py - 옛 네이버 금융 투자자별 매매동향 페이지는 HTTP 410(서비스 종료), 지금 화면의
+  m.stock.naver.com/api/index/{KOSPI|KOSDAQ}/trend?bizdate= 가 날짜별로 됨(키 없음, 억원→원, 휴장일 0은 뺌). 12/24 수동 실행으로 16거래일 96행 채움.
+  유니버스 fetch_kr_universe_datagokr.py - 공공데이터포털 금융위원회_주식시세정보(mrktTotAmt, 기준일 다음 영업일 13시 갱신, 자료 없으면 하루씩 앞으로). 키 DATA_GO_KR_KEY.
+  워크플로 교체: compute-macro-snapshot·refresh-universe-data·weekly-watchlist·theme-mapping·quarterly-theme-mapping. 점검용 kr-sources-probe.yml.
+  남은 pykrx: weekly-analysis 섹터 지수(실패해도 계속)·theme-etf-perception(수동). 두 키는 사용자가 GitHub Secret에 넣는 중.
 ## 2026-11-04 - 뉴스 축 점검: 미국 시장 대비 판정 적용, 한국 네이버 상한 실측
 
 - 11/2 실행으로 뉴스 화살표·라벨 재개. 미국 10/26 주 32개 중 22개 증가 - 실적 철에 소속 기업 뉴스가 다 같이 늘어난 것
