@@ -1,0 +1,39 @@
+name: KRX Probe
+
+# 읽기 전용 점검(2026-12-24) - KRX가 12/25부터 통계 조회 로그인 의무를 없애고 구매 이력 없는 회원을 파기한다(viva100 12/23 기사·KRX 공지).
+# 로그인 없이(KRX_ID/KRX_PW를 주지 않고) pykrx로 국고채 금리·투자자별 수급·유니버스를 받아지는지만 본다. DB에 쓰지 않는다.
+on:
+  workflow_dispatch:
+    inputs:
+      with_login:
+        description: "true면 KRX_ID/KRX_PW를 넣고(비교용), 기본은 로그인 없이"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Probe pykrx
+        env:
+          KRX_ID: ${{ inputs.with_login == 'true' && secrets.KRX_ID || '' }}
+          KRX_PW: ${{ inputs.with_login == 'true' && secrets.KRX_PW || '' }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python -m venv /tmp/krxenv
+          /tmp/krxenv/bin/pip install --quiet "pandas<3.0" "pykrx==1.2.8"
+          [ -z "$KRX_ID" ] && unset KRX_ID KRX_PW
+          echo "== 국고채"; /tmp/krxenv/bin/python scripts/fetch_kr_treasury_pykrx.py --out /tmp/t.json --lookback-days 21 || echo "국고채 실패"
+          [ -f /tmp/t.json ] && python -c "import json;d=json.load(open('/tmp/t.json'));print({k:(len(v), v[-1] if v else None) for k,v in (d.get('items') or d).items()})" || true
+          echo "== 수급"; /tmp/krxenv/bin/python scripts/fetch_kr_investor_flows_pykrx.py --out /tmp/f.json --lookback-days 21 || echo "수급 실패"
+          [ -f /tmp/f.json ] && python -c "import json;d=json.load(open('/tmp/f.json'));print(str(d)[:400])" || true
+          echo "== 유니버스"; /tmp/krxenv/bin/python scripts/fetch_kr_universe_pykrx.py --out /tmp/u.json || echo "유니버스 실패"
+          [ -f /tmp/u.json ] && python -c "import json;d=json.load(open('/tmp/u.json'));it=d.get('items',d);print('종목', len(it))" || true
