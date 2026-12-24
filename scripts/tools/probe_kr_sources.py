@@ -43,7 +43,20 @@ def datagokr():
     show(f"data.go.kr 주식시세 HTTP {r.status_code}", r.text, 1500)
 
 
+def npay():
+    """네이버 증권 개편 뒤(Npay 증권) 지수 화면이 쓰는 JSON - 투자자별 매매동향(dealTrendInfos)이 있는지 본다."""
+    for path in ("api/index/KOSPI/integration", "api/index/KOSDAQ/integration", "api/index/KOSPI/basic"):
+        r = requests.get(f"https://m.stock.naver.com/{path}", headers=UA, timeout=20)
+        t = r.text
+        i = t.find("dealTrend")
+        show(f"npay {path} HTTP {r.status_code} len {len(t)} dealTrend@{i}", t[max(0, i - 50):i + 900] if i >= 0 else t[:700], 1000)
+
+
 if __name__ == "__main__":
+    try:
+        npay()
+    except Exception as e:  # noqa: BLE001
+        print("npay 실패", type(e).__name__, e)
     for s in ("", "01", "02"):
         try:
             naver(s)
