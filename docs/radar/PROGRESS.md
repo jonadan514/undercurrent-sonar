@@ -4112,6 +4112,10 @@ Q2 기준 데이터라 이른 상태로 보일 수 있지만 틀린 값은 아�
   유니버스 fetch_kr_universe_datagokr.py - 공공데이터포털 금융위원회_주식시세정보(mrktTotAmt, 기준일 다음 영업일 13시 갱신, 자료 없으면 하루씩 앞으로). 키 DATA_GO_KR_KEY.
   워크플로 교체: compute-macro-snapshot·refresh-universe-data·weekly-watchlist·theme-mapping·quarterly-theme-mapping. 점검용 kr-sources-probe.yml.
   남은 pykrx: weekly-analysis 섹터 지수(실패해도 계속)·theme-etf-perception(수동). 두 키는 사용자가 GitHub Secret에 넣는 중.
+- 2026-12-25 KRX 회원제 개편 뒤 점검: krx-probe(로그인 없이)로 국고채 16일·수급 15거래일·유니버스 651종목 모두 받아짐 - pykrx가 로그인 없이 다시 된다.
+  네이버 수급은 KRX와 외국인 같고 기관·개인 약 1% 차이. 각 단계를 '새 출처 먼저, 키가 없거나 실패하면 KRX(pykrx, 로그인 없이)'로 바꾸고
+  KRX_ID/KRX_PW 설정을 워크플로 전부에서 뺌(회원 파기). 수동 실행으로 복구: 국고채 30행(12/11 이후)·수급 90행 저장, 한국 유니버스 632→651(편입 26·제외 7).
+  데이터 상태 22개 모두 정상. ECOS·공공데이터포털 키는 아직 없음 - 넣으면 그쪽이 먼저 쓰인다(KRX 유료화 대비).
 ## 2026-11-04 - 뉴스 축 점검: 미국 시장 대비 판정 적용, 한국 네이버 상한 실측
 
 - 11/2 실행으로 뉴스 화살표·라벨 재개. 미국 10/26 주 32개 중 22개 증가 - 실적 철에 소속 기업 뉴스가 다 같이 늘어난 것
