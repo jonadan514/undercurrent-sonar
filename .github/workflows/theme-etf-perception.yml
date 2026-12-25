@@ -31,8 +31,6 @@ jobs:
       # pykrx는 pandas<3.0이 필요해 격리 환경에서 돈다(fetch_kr_universe_pykrx.py와 같은 이유).
       - name: Fetch theme ETF holdings (isolated pykrx)
         env:
-          KRX_ID: ${{ secrets.KRX_ID }}
-          KRX_PW: ${{ secrets.KRX_PW }}
           PYTHONUNBUFFERED: "1"
         run: |
           python -c "import yaml,json; json.dump(yaml.safe_load(open('config/perception_etf_keywords.yaml'))['KR'], open('/tmp/etf_kw.json','w'), ensure_ascii=False)"

@@ -73,7 +73,7 @@ def main() -> int:
     ver = getattr(pykrx, "__version__", "unknown")
     _log(f"pykrx 버전 {ver}")
     if not (os.getenv("KRX_ID") and os.getenv("KRX_PW")):
-        _log("경고 - KRX_ID/KRX_PW 미설정. 로그인이 필요한 조회는 실패한다.")
+        _log("KRX_ID/KRX_PW 없음 - 로그인 없이 조회(2026-12-25 KRX 회원제 개편 뒤 통계 조회는 로그인이 필요 없다)")
 
     try:
         from pykrx.website.comm import auth

@@ -54,8 +54,6 @@ jobs:
       - name: Fetch KRX sector index (isolated venv)
         continue-on-error: true
         env:
-          KRX_ID: ${{ secrets.KRX_ID }}
-          KRX_PW: ${{ secrets.KRX_PW }}
           PYTHONUNBUFFERED: "1"
         run: |
           python -m venv /tmp/krxenv

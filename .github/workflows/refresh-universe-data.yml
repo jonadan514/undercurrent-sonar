@@ -50,7 +50,8 @@ jobs:
           PYTHONUNBUFFERED: "1"
         run: |
           MINCAP="${{ inputs.kr_min_cap }}"
-          python scripts/fetch_kr_universe_datagokr.py --out data/kr_universe.json ${MINCAP:+--min-cap "$MINCAP"}
+          # 공공데이터포털 키가 없거나 실패하면 KRX(pykrx, 12/25부터 로그인 없이 됨)로
+          python scripts/fetch_kr_universe_datagokr.py --out data/kr_universe.json ${MINCAP:+--min-cap "$MINCAP"} || { [ -x /tmp/krxenv/bin/python ] || { python -m venv /tmp/krxenv && /tmp/krxenv/bin/pip install --quiet "pandas<3.0" "pykrx==1.2.8"; }; /tmp/krxenv/bin/python scripts/fetch_kr_universe_pykrx.py --out data/kr_universe.json ${MINCAP:+--min-cap "$MINCAP"}; }
 
       - name: Check KR universe change
         env:
