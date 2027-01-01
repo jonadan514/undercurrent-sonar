@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import html
 import os
 import sys
 import urllib.parse
@@ -33,7 +34,7 @@ DDL = """CREATE TABLE IF NOT EXISTS health_alerts (
   sent_at TEXT NOT NULL,
   PRIMARY KEY (day, body)
 )"""
-MARK = {"late": "늦음", "missing": "없음"}
+MARK = {"late": "늦음", "missing": "없음", "partial": "부분 수집", "failed": "실패"}
 
 
 def problems(health: dict) -> list[dict]:
@@ -41,21 +42,36 @@ def problems(health: dict) -> list[dict]:
 
 
 def message(items: list[dict]) -> str:
-    lines = [f"⚠️ <b>U-Sonar 데이터 갱신 멈춤</b> {len(items)}개"]
+    lines = [f"⚠️ <b>U-Sonar 데이터 상태 확인 필요</b> {len(items)}개"]
     for it in items:
         age = f"{it['age_days']}일 전" if it.get("age_days") is not None else "기록 없음"
-        lines.append(f"· [{MARK[it['status']]}] {it['label']} - 마지막 {age} (허용 {it['ok_days']}일, {it.get('cadence') or ''})")
+        extra = []
+        if it.get("basis"):
+            extra.append(f"기준 {it['basis']}")
+        if it.get("expected") is not None:
+            extra.append(f"처리 {it.get('processed')}/{it['expected']}")
+        detail = it.get("detail") or {}
+        for key, label in (("pending", "미처리"), ("insufficient", "재무 부족"), ("no_financials", "미수집"), ("price_missing", "시세 누락"), ("errors", "오류"), ("no_cik", "CIK 없음")):
+            if detail.get(key):
+                extra.append(f"{label} {detail[key]}건")
+        if detail.get("basis_stale"):
+            extra.append("유니버스 기준일 7일 초과")
+        if detail.get("error"):
+            extra.append(str(detail["error"]))
+        line = f"· [{MARK[it['status']]}] {it['label']} - 마지막 {age} (허용 {it['ok_days']}일, {it.get('cadence') or ''})"
+        lines.append(html.escape(line + (" · " + " / ".join(extra) if extra else "")))
     lines.append("\nGitHub → Actions에서 해당 작업이 돌았는지 확인해 주세요. 상태 화면: https://u-sonar.vercel.app/status")
     return "\n".join(lines)
 
 
-def send(text: str) -> None:
+def send(text: str) -> bool:
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or not chat:
         print("텔레그램 설정 없음 - 출력만", flush=True)
-        return
+        return False
     data = urllib.parse.urlencode({"chat_id": chat, "text": text, "parse_mode": "HTML", "disable_web_page_preview": "true"}).encode()
     urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data=data, timeout=20).read()
+    return True
 
 
 def main() -> int:
@@ -70,9 +86,11 @@ def main() -> int:
         return 0
     bad = problems(health)
     s = health.get("summary", {})
-    print(f"데이터 상태: 전체 {s.get('total')} · 정상 {s.get('ok')} · 늦음 {s.get('late')} · 없음 {s.get('missing')}", flush=True)
+    print(f"데이터 상태: 전체 {s.get('total')} · 정상 {s.get('ok')} · 늦음 {s.get('late')} · 없음 {s.get('missing')} · 부분 {s.get('partial', 0)} · 실패 {s.get('failed', 0)}", flush=True)
     day = (datetime.now(timezone.utc) + timedelta(hours=9)).date().isoformat()
-    body = ",".join(sorted(f"{it['key']}:{it['status']}" for it in bad)) or "ok"
+    body = ",".join(sorted(f"{it['key']}:{it['status']}:" + ":".join(
+        str((it.get("detail") or {}).get(k, "")) for k in ("pending", "insufficient", "no_financials", "price_missing", "errors", "no_cik", "basis_stale", "error"))
+        for it in bad)) or "ok"
     if args.dry_run:
         print(message(bad) if bad else "모두 정상", flush=True)
         return 0
@@ -87,7 +105,8 @@ def main() -> int:
         text = "✅ <b>U-Sonar 데이터 갱신</b> 다시 모두 정상입니다."
     else:
         text = message(bad)
-    send(text)
+    if not send(text):
+        return 0
     execute("INSERT OR IGNORE INTO health_alerts (day, body, sent_at) VALUES (?, ?, ?)",
             [day, body, datetime.now(timezone.utc).isoformat()])
     print("알림 보냄:\n" + text, flush=True)

@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from collectors.watchlist_collector import collect_universe
 from analyzers.trap_filter import run_screen
+from db.collection_health import record, screen_health
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
@@ -247,7 +248,7 @@ def push_to_turso(candidates: list[dict], screening_rows: list[tuple[str, dict]]
     #
     # watchlist_candidate_history는 어느 경우에도 건드리지 않는다 — 성적표가
     # 과거 스크리닝 시점의 후보/가격을 계속 참조해야 하기 때문.
-    screened_markets = sorted({c["market"] for c in candidates})
+    screened_markets = sorted({e["market"] for _, e in screening_rows} if screening_rows else {c["market"] for c in candidates})
     init_statements = [
         (CREATE_TABLE_SQL, None),
         (HISTORY_TABLE_SQL, None),
@@ -261,7 +262,7 @@ def push_to_turso(candidates: list[dict], screening_rows: list[tuple[str, dict]]
         init_statements.append(("DELETE FROM watchlist_screening_results WHERE market = ?", [mkt]))
     logger.info("Turso 교체 대상 시장: %s (다른 시장 후보는 유지)", screened_markets)
 
-    for i in range(0, len(candidates), BATCH):
+    for i in range(0, max(1, len(candidates)), BATCH):
         chunk = candidates[i : i + BATCH]
         statements = list(init_statements) if i == 0 else []
         for c in chunk:
@@ -362,33 +363,61 @@ def main():
 
     logger.info("=== 워치리스트 스크리닝 시작 (시장: %s, REFRESH_BUDGET=%d) ===", markets, REFRESH_BUDGET)
 
-    # 1. 유니버스 수집 + 재무 데이터 (예산 내 종목만 라이브 갱신, 나머지는 캐시)
-    universe, run_state = collect_universe(markets=markets, refresh_budget=REFRESH_BUDGET)
+    from db.turso_http import get_credentials
+    from db.data_store import get_db
 
-    if not universe:
-        logger.error("유니버스 데이터 없음. 종료.")
-        sys.exit(1)
-
-    # 2. 함정 필터 적용 (순위 없음 — 통과한 종목 전부가 후보)
-    passed, failed, insufficient = run_screen(universe)
-
-    # 3. SQLite 저장 (로컬 백업)
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
     try:
-        ensure_schema(conn, markets)
-        save_candidates(conn, passed)
-        save_history(conn, passed, datetime.utcnow().strftime("%Y-%m-%d"))
-    finally:
-        conn.close()
+        # 1. 유니버스 수집 + 재무 데이터
+        universe, run_state = collect_universe(markets=markets, refresh_budget=REFRESH_BUDGET)
+        if not universe:
+            raise RuntimeError("유니버스 데이터 없음")
 
-    # 4. Turso 업로드 (프론트엔드용)
-    screening_rows = (
-        [("pass", e) for e in passed]
-        + [("fail", e) for e in failed]
-        + [("insufficient", e) for e in insufficient]
-    )
-    push_to_turso(passed, screening_rows)
+        # 2. 함정 필터 적용
+        passed, failed, insufficient = run_screen(universe)
+
+        # 3. SQLite 저장 (로컬 백업)
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(DB_PATH)
+        try:
+            ensure_schema(conn, markets)
+            save_candidates(conn, passed)
+            save_history(conn, passed, datetime.utcnow().strftime("%Y-%m-%d"))
+        finally:
+            conn.close()
+
+        # 4. Turso 업로드
+        screening_rows = (
+            [("pass", e) for e in passed]
+            + [("fail", e) for e in failed]
+            + [("insufficient", e) for e in insufficient]
+        )
+        push_to_turso(passed, screening_rows)
+    except Exception as exc:
+        if get_credentials():
+            try:
+                health_conn = get_db()
+                try:
+                    for market in markets:
+                        record(health_conn, "screen_" + market.lower(), "failed",
+                               detail={"error": type(exc).__name__})
+                finally:
+                    health_conn.close()
+            except Exception:
+                logger.exception("수집 실패 이력 저장 실패")
+        raise
+    if get_credentials():
+        health_conn = get_db()
+        try:
+            for market in markets:
+                rows = [(status, e) for status, e in screening_rows if e["market"] == market]
+                counts = run_state["markets"][market]
+                basis = counts.get("basis")
+                if basis and len(basis) == 8:
+                    basis = datetime.strptime(basis, "%Y%m%d").date().isoformat()
+                record(health_conn, "screen_" + market.lower(),
+                       **screen_health(market, counts, rows, basis, os.getenv("KR_UNIVERSE_SELECTED_SOURCE", "data/kr_universe.json") if basis else None))
+        finally:
+            health_conn.close()
 
     # 4-1. 밸류 지표(PSR/PER) 채우기
     #

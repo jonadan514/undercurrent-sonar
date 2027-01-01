@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getClient } from "@/src/lib/db";
+import { assessRun, parseTime, summarize, type Status } from "@/src/lib/collection-health";
 
 export const dynamic = "force-dynamic";
 
@@ -34,15 +35,13 @@ const SOURCES: Source[] = [
   { key: "quarterly", label: "분기 리서치", group: "분기", cadence: "분기 재무 공시 뒤", okDays: 110, sql: "SELECT MAX(computed_at) FROM quarterly_theme_classification" },
 ];
 
-// '2026-10-21 03:45:00'(SQLite datetime, UTC) · ISO · '2026-10-21'(날짜만) 모두 받는다. 날짜만이면 그날 0시(UTC)로.
-function parseTime(v: unknown): number | null {
-  if (v == null) return null;
-  const s = String(v).trim();
-  if (!s) return null;
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00Z` : /[zZ]|[+-]\d{2}:?\d{2}$/.test(s) ? s.replace(" ", "T") : `${s.replace(" ", "T")}Z`;
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? null : t;
-}
+const RUN_SOURCES = [
+  { key: "insider_us", label: "내부자 매수 · 미국", group: "매일", cadence: "매일 밤", okDays: 3 },
+  { key: "insider_kr", label: "내부자 매수 · 한국", group: "매일", cadence: "매일 밤", okDays: 4 },
+  { key: "screen_us", label: "워치리스트 · 미국", group: "매주", cadence: "월요일 아침", okDays: 9 },
+  { key: "screen_kr", label: "워치리스트 · 한국", group: "매주", cadence: "월요일 아침", okDays: 9 },
+] as const;
+const LEGACY = SOURCES.filter(s => !["insider_us", "insider_kr", "watchlist"].includes(s.key));
 
 export async function GET() {
   const now = Date.now();
@@ -50,20 +49,54 @@ export async function GET() {
   let results: PromiseSettledResult<{ rows: unknown[][] }>[];
   try {
     const client = getClient();
-    results = await Promise.allSettled(SOURCES.map((s) => client.execute(s.sql) as unknown as Promise<{ rows: unknown[][] }>));
+    results = await Promise.allSettled(LEGACY.map((s) => client.execute(s.sql) as unknown as Promise<{ rows: unknown[][] }>));
   } catch {
-    results = SOURCES.map(() => ({ status: "rejected", reason: "db" }) as PromiseRejectedResult);
+    results = LEGACY.map(() => ({ status: "rejected", reason: "db" }) as PromiseRejectedResult);
   }
-  const items = SOURCES.map((s, i) => {
+  const items = LEGACY.map((s, i) => {
     const r = results[i];
     const raw = r.status === "fulfilled" ? r.value.rows[0]?.[0] ?? null : null;
     const t = parseTime(raw);
     const ageDays = t == null ? null : (now - t) / 86_400_000;
-    const status = t == null ? "missing" : ageDays! > s.okDays ? "late" : "ok";
+    const status: Status = r.status === "rejected" ? "failed" : t == null ? "missing" : ageDays! < -0.1 ? "failed" : ageDays! > s.okDays ? "late" : "ok";
     return { key: s.key, label: s.label, group: s.group, cadence: s.cadence, ok_days: s.okDays, note: s.note ?? null,
              last: t == null ? null : new Date(t).toISOString(), age_days: ageDays == null ? null : Math.round(ageDays * 10) / 10, status };
   });
-  const summary = { total: items.length, ok: items.filter((x) => x.status === "ok").length,
-                    late: items.filter((x) => x.status === "late").length, missing: items.filter((x) => x.status === "missing").length };
-  return NextResponse.json({ checked_at: new Date(now).toISOString(), summary, items });
+  const runs = await Promise.all(RUN_SOURCES.map(async s => {
+    const identity = { key: s.key, label: s.label, group: s.group, cadence: s.cadence,
+      ok_days: s.okDays, note: "마지막 실행 및 수집 범위 기준" };
+    try {
+      const client = getClient();
+      const rs = await client.execute({ sql: "SELECT checked_at,status,basis,expected,processed,detail FROM collection_health_runs WHERE source=? ORDER BY checked_at DESC LIMIT 1", args: [s.key] });
+      const row = rs.rows[0] as unknown as unknown[] | undefined;
+      let stored: number | null | undefined;
+      if (row && s.key.startsWith("screen_")) {
+        const rs = await client.execute({ sql: "SELECT COUNT(*) FROM watchlist_screening_results WHERE market=?", args: [s.key.slice(-2).toUpperCase()] });
+        stored = Number(rs.rows[0][0]);
+      }
+      const result = assessRun(row, now, s.okDays, stored);
+      if (s.key === "screen_kr" && result.basis) {
+        const basisTime = parseTime(result.basis);
+        if (basisTime == null || basisTime > now + 86_400_000) result.status = "failed";
+        else if ((now - basisTime) / 86_400_000 > 7) {
+          result.detail.basis_stale = true;
+          if (result.status === "ok") result.status = "late";
+        }
+      }
+      if (s.key === "insider_kr") {
+        const p = await client.execute("SELECT COUNT(*) FROM kr_insider_pending");
+        const pending = Number(p.rows[0][0]);
+        result.detail.pending = pending;
+        if (pending > 0 && result.status === "ok") result.status = "partial";
+      }
+      return { ...identity, ...result };
+    } catch (e) {
+      const absent = /no such table|does not exist/i.test(String(e));
+      return { ...identity, ...assessRun(undefined, now, s.okDays),
+        status: (absent ? "missing" : "failed") as Status,
+        note: absent ? "첫 수집 실행 후 확인 가능" : "데이터 상태 조회 실패" };
+    }
+  }));
+  const all = [...items, ...runs];
+  return NextResponse.json({ checked_at: new Date(now).toISOString(), summary: summarize(all), items: all });
 }
