@@ -43,12 +43,41 @@ def get(s: requests.Session, url: str, as_json: bool = True):
 
 
 def ticker_ciks(s: requests.Session) -> dict[str, int]:
-    return {str(v["ticker"]).upper(): int(v["cik_str"]) for v in (get(s, SEC_TICKERS_URL) or {}).values()}
+    raw = get(s, SEC_TICKERS_URL)
+    if not isinstance(raw, dict) or not raw:
+        raise RuntimeError("SEC 종목-CIK 목록 빈 응답")
+    ciks = {str(v["ticker"]).strip().upper(): int(v["cik_str"]) for v in raw.values()}
+    if not ciks:
+        raise RuntimeError("SEC 종목-CIK 목록 없음")
+    return ciks
 
 
 def cik_for(ciks: dict[str, int], ticker: str) -> int | None:
-    """BRK.B 같은 점 표기는 SEC 목록에서 BRK-B."""
-    return ciks.get(ticker.upper()) or ciks.get(ticker.upper().replace(".", "-"))
+    """클래스주 표기 차이만 허용한다. 다른 회사로 추측 매핑하지 않는다."""
+    key = ticker.strip().upper()
+    return ciks.get(key) or ciks.get(key.replace(".", "-")) or ciks.get(key.replace("-", "."))
+
+
+# 확인된 상장 종료 이력만 관리. SEC 종목 목록에 다시 등장하면 현재 매핑을 우선한다.
+# historical CIK는 종료 전 기간 백필에만 사용한다.
+DELISTED_INSIDER_TICKERS = {
+    "AES": {"cik": 874761, "effective": "2026-12-02",
+            "source": "https://www.sec.gov/Archives/edgar/data/874761/000114036126046489/ef20086798_ex99-1.htm"},
+    "EA": {"cik": 712515, "effective": "2026-08-05",
+           "source": "https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-545"},
+}
+
+
+def insider_cik(ciks: dict[str, int], ticker: str, since: str) -> tuple[int | None, str]:
+    cik = cik_for(ciks, ticker)
+    if cik:
+        return cik, "active"
+    retired = DELISTED_INSIDER_TICKERS.get(ticker.strip().upper())
+    if retired is not None:
+        if since > retired["effective"]:
+            return None, "delisted"
+        return retired["cik"], "historical"
+    return None, "unmapped"
 
 
 def doc_url(cik: int, accession: str, doc: str) -> str:

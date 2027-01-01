@@ -51,7 +51,13 @@ def message(items: list[dict]) -> str:
         if it.get("expected") is not None:
             extra.append(f"처리 {it.get('processed')}/{it['expected']}")
         detail = it.get("detail") or {}
-        for key, label in (("pending", "미처리"), ("insufficient", "재무 부족"), ("no_financials", "미수집"), ("price_missing", "시세 누락"), ("errors", "오류"), ("no_cik", "CIK 없음")):
+        quality = (("history_short", "재무 이력 부족(참고)"), ("source_empty", "원천 재무표 공백"),
+                   ("collection_failures", "수집 실패"), ("unverified", "원인 미확인"))
+        if "history_short" not in detail:
+            quality = (("insufficient", "재무 부족(원인 미분류)"), ("no_financials", "미수집"))
+        for key, label in (("pending", "미처리"), ("price_missing", "시세 누락"),
+                           ("errors", "오류"), ("no_cik", "CIK 미확인"),
+                           ("excluded_delisted", "상장 종료 제외"), *quality):
             if detail.get(key):
                 extra.append(f"{label} {detail[key]}건")
         if detail.get("basis_stale"):
@@ -89,7 +95,7 @@ def main() -> int:
     print(f"데이터 상태: 전체 {s.get('total')} · 정상 {s.get('ok')} · 늦음 {s.get('late')} · 없음 {s.get('missing')} · 부분 {s.get('partial', 0)} · 실패 {s.get('failed', 0)}", flush=True)
     day = (datetime.now(timezone.utc) + timedelta(hours=9)).date().isoformat()
     body = ",".join(sorted(f"{it['key']}:{it['status']}:" + ":".join(
-        str((it.get("detail") or {}).get(k, "")) for k in ("pending", "insufficient", "no_financials", "price_missing", "errors", "no_cik", "basis_stale", "error"))
+        str((it.get("detail") or {}).get(k, "")) for k in ("pending", "insufficient", "no_financials", "source_empty", "collection_failures", "unverified", "price_missing", "errors", "no_cik", "basis_stale", "error"))
         for it in bad)) or "ok"
     if args.dry_run:
         print(message(bad) if bad else "모두 정상", flush=True)

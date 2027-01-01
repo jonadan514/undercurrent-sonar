@@ -319,6 +319,7 @@ def run_screen(items: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
             # 중형주 편입이 실제로 도움이 됐는지 성적표에서 갈라 보려면 필요하다.
             # 한국은 이 개념이 없어 None으로 남는다.
             "universe_source": item.get("universe_source"),
+            "collection_issue": item.get("collection_issue"),
         }
         if result["status"] == "insufficient_data":
             insufficient.append(entry)

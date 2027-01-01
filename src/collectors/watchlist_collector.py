@@ -387,10 +387,56 @@ def get_kr_universe() -> list[dict]:
 RATE_LIMIT_BACKOFF = [60, 180, 600]
 
 
+ANNUAL_KEYS = ("financials", "balance_sheet", "cashflow")
+
+
+def annual_coverage(data: dict) -> dict[str, int]:
+    """값이 모두 NaN인 기간은 회계기간으로 세지 않는다."""
+    return {key: len(df.dropna(axis=1, how="all").columns) if isinstance(df := data.get(key), pd.DataFrame) else 0
+            for key in ANNUAL_KEYS}
+
+
+def financial_collection_issue(data: dict | None, attempt: str | None = None) -> str | None:
+    """수집 장애/캐시 공백/빈 원천 응답을 재무 이력 부족과 분리한다."""
+    if attempt in {"rate_limited", "fetch_error", "invalid_response", "circuit_skipped", "cache_missing"}:
+        return attempt
+    if attempt == "no_data":  # 과거 상태는 예외와 빈 응답을 구분하지 않았다.
+        return "legacy_unverified"
+    if data is None:
+        return "source_empty" if attempt == "source_empty" else "cache_missing"
+    status = attempt if attempt is not None else data.get("_fetch_status")
+    if status in {"rate_limited", "fetch_error", "invalid_response", "circuit_skipped", "cache_missing"}:
+        return status
+    if status == "no_data":
+        return "legacy_unverified"
+    if status == "source_empty":
+        return "source_empty"
+    if not all(annual_coverage(data).values()):
+        # 과거에는 빈 표와 숨겨진 예외 모두 ok였으므로 현재 캐시만으로 확정하지 않는다.
+        return "legacy_unverified"
+    if status != "ok":
+        return "legacy_unverified"
+    return None
+
+
 def fetch_financials_with_status(yf_symbol: str, retries: int = 2) -> tuple[dict | None, str]:
+    # 최신 yfinance는 일부 HTTP/파싱 예외를 빈 DataFrame으로 숨긴다.
+    # 재무 조회에서만 예외 전파를 켜서 빈 응답과 실제 예외를 구별한다.
+    debug = getattr(getattr(yf, "config", None), "debug", None)
+    if debug is None or not hasattr(debug, "hide_exceptions"):
+        return _fetch_financials_with_status(yf_symbol, retries)
+    previous = debug.hide_exceptions
+    debug.hide_exceptions = False
+    try:
+        return _fetch_financials_with_status(yf_symbol, retries)
+    finally:
+        debug.hide_exceptions = previous
+
+
+def _fetch_financials_with_status(yf_symbol: str, retries: int = 2) -> tuple[dict | None, str]:
     """yfinance로 재무 데이터 수집. 실패 사유를 구분해서 반환한다.
 
-    반환: (data 또는 None, ""|"rate_limited"|"no_data")
+    반환: (data 또는 None, ""|"source_empty"|"rate_limited"|"invalid_response"|"fetch_error")
     """
     rate_limit_attempt = 0
     generic_attempt = 0
@@ -401,18 +447,17 @@ def fetch_financials_with_status(yf_symbol: str, retries: int = 2) -> tuple[dict
 
             # 기본 정보 없으면 스킵
             if not info.get("symbol") and not info.get("shortName"):
-                return None, "no_data"
+                return None, "invalid_response"
 
             fin = t.financials          # income statement (annual)
             bs  = t.balance_sheet       # balance sheet (annual)
             cf  = t.cashflow            # cash flow (annual)
 
-            return {
-                "info": info,
-                "financials": fin,
-                "balance_sheet": bs,
-                "cashflow": cf,
-            }, ""
+            data = {"info": info, "financials": fin, "balance_sheet": bs, "cashflow": cf}
+            # 비정상 타입/None은 정상 빈 표가 아니다.
+            if any(not isinstance(data[key], pd.DataFrame) for key in ANNUAL_KEYS):
+                return None, "invalid_response"
+            return data, "" if all(annual_coverage(data).values()) else "source_empty"
         except Exception as e:
             if isinstance(e, YFRateLimitError):
                 if rate_limit_attempt < len(RATE_LIMIT_BACKOFF):
@@ -430,7 +475,7 @@ def fetch_financials_with_status(yf_symbol: str, retries: int = 2) -> tuple[dict
                     time.sleep(2)
                     continue
                 logger.debug("재무 데이터 수집 실패 %s: %s", yf_symbol, e)
-                return None, "no_data"
+                return None, "fetch_error"
 
 
 def fetch_financials(yf_symbol: str, retries: int = 2) -> dict | None:
@@ -544,6 +589,7 @@ def _new_run_state() -> dict:
         "live_ok": 0,
         "cache_fallback": 0,
         "no_data_at_all": 0,
+        "source_empty": 0,
     }
 
 
@@ -554,6 +600,7 @@ def _fetch_and_cache(conn, item: dict, run_state: dict) -> dict | None:
     없으면 그 종목만 None(트랩 필터가 데이터부족으로 분류)."""
     if run_state["circuit_tripped"]:
         cached = get_cached_financials(conn, item["symbol"])
+        item["collection_issue"] = "circuit_skipped"
         if cached is not None:
             run_state["cache_fallback"] += 1
         else:
@@ -574,9 +621,11 @@ def _fetch_and_cache(conn, item: dict, run_state: dict) -> dict | None:
         kq_symbol = item["yf_symbol"].replace(".KS", ".KQ")
         kq_data, kq_reason = fetch_financials_with_status(kq_symbol)
         if kq_data is not None and kq_data["info"].get("marketCap"):
-            data, reason = kq_data, ""
+            data, reason = kq_data, kq_reason
             item["yf_symbol"] = kq_symbol
             item["exchange"] = "KOSDAQ"
+        elif kq_reason == "rate_limited":
+            data, reason = None, kq_reason
 
     if reason == "rate_limited":
         run_state["consecutive_rate_limited"] += 1
@@ -589,7 +638,8 @@ def _fetch_and_cache(conn, item: dict, run_state: dict) -> dict | None:
 
     now = datetime.utcnow().isoformat()
     if data is None:
-        upsert_fetch_status(conn, item["symbol"], item["market"], now, status=reason or "no_data")
+        item["collection_issue"] = financial_collection_issue(None, reason or "fetch_error")
+        upsert_fetch_status(conn, item["symbol"], item["market"], now, status=reason or "fetch_error")
         conn.commit()
         cached = get_cached_financials(conn, item["symbol"])
         if cached is not None:
@@ -602,8 +652,20 @@ def _fetch_and_cache(conn, item: dict, run_state: dict) -> dict | None:
     upsert_statement_rows(conn, item["symbol"], item["market"], "income", data["financials"], now)
     upsert_statement_rows(conn, item["symbol"], item["market"], "balance", data["balance_sheet"], now)
     upsert_statement_rows(conn, item["symbol"], item["market"], "cashflow", data["cashflow"], now)
+    if reason == "source_empty" or not all(annual_coverage(data).values()):
+        # 정보만 받았거나 일부 표가 비어 있어 완전 성공 시각을 갱신하지 않는다.
+        item["collection_issue"] = "source_empty"
+        upsert_fetch_status(conn, item["symbol"], item["market"], now, status="source_empty", info=data["info"])
+        conn.commit()
+        cached = get_cached_financials(conn, item["symbol"])
+        if cached is not None and sum(annual_coverage(cached).values()) > sum(annual_coverage(data).values()):
+            run_state["cache_fallback"] += 1
+            return cached
+        run_state["source_empty"] += 1
+        return data
     upsert_fetch_status(conn, item["symbol"], item["market"], now, status="ok", info=data["info"], success_at=now)
     conn.commit()
+    data["_fetch_status"] = "ok"
     run_state["live_ok"] += 1
     return data
 
@@ -641,12 +703,13 @@ def collect_universe(markets: list[str] = ("US", "KR"), refresh_budget: int | No
     ensure_schema(conn)
     run_state = _new_run_state()
 
+    cache_status = {}
     if refresh_budget is not None:
         to_refresh, to_cache = select_refresh_targets(conn, items, refresh_budget)
         refresh_keys = {(it["market"], it["symbol"]) for it in to_refresh}
         # 캐시 대상 전체를 여기서 한꺼번에 읽어둔다 — 종목마다 개별 조회하면
         # Turso 왕복이 그만큼 쌓여 실측 약 7분이 추가로 걸렸다(2026-08-31).
-        cache_lookup = get_cached_financials_bulk(conn, [it["symbol"] for it in to_cache])
+        cache_lookup = get_cached_financials_bulk(conn, [it["symbol"] for it in to_cache], statuses=cache_status)
         logger.info("총 유니버스: %d 종목 — 이번 주 갱신 %d / 캐시 사용 %d",
                     len(items), len(to_refresh), len(to_cache))
     else:
@@ -661,7 +724,7 @@ def collect_universe(markets: list[str] = ("US", "KR"), refresh_budget: int | No
 
     result = []
     run_state["markets"] = {
-        m: {"requested": 0, "excluded": 0, "no_financials": 0, "price_missing": 0, "missing_symbols": [], "price_missing_symbols": []}
+        m: {"requested": 0, "excluded": 0, "no_financials": 0, "price_missing": 0, "missing_symbols": [], "price_missing_symbols": [], "collection_issues": []}
         for m in markets
     }
     for i, item in enumerate(items):
@@ -678,7 +741,11 @@ def collect_universe(markets: list[str] = ("US", "KR"), refresh_budget: int | No
         use_live = refresh_keys is None or (item["market"], item["symbol"]) in refresh_keys
         data = _fetch_and_cache(conn, item, run_state) if use_live else cache_lookup.get(item["symbol"])
 
+        issue = item.get("collection_issue") or financial_collection_issue(data, None if use_live else cache_status.get(item["symbol"]))
+        if issue:
+            item["collection_issue"] = issue
         if data is None:
+            counts["collection_issues"].append({"symbol": item["symbol"], "kind": issue})
             counts["no_financials"] += 1
             counts["missing_symbols"].append(item["symbol"])
             continue
@@ -702,6 +769,10 @@ def collect_universe(markets: list[str] = ("US", "KR"), refresh_budget: int | No
             logger.debug("%s: 배치 가격/발행주식수 없음 — 직전 캐시 시가총액으로 대체", item["symbol"])
 
         if item["market"] == "US":
+            if not cap or cap <= 0:
+                counts["collection_issues"].append({"symbol": item["symbol"], "kind": issue or "market_cap_missing"})
+                counts["missing_symbols"].append(item["symbol"])
+                continue
             if cap < US_MIN_CAP:
                 counts["excluded"] += 1
                 continue
@@ -709,6 +780,12 @@ def collect_universe(markets: list[str] = ("US", "KR"), refresh_budget: int | No
         elif "market_cap" not in item:
             item["market_cap"] = cap
 
+        if issue:
+            counts["collection_issues"].append({"symbol": item["symbol"], "kind": issue})
+        # 빈 값으로만 이루어진 컬럼은 트랩 필터 기간 계산에서 제거한다.
+        for key in ANNUAL_KEYS:
+            if isinstance(data.get(key), pd.DataFrame):
+                data[key] = data[key].dropna(axis=1, how="all")
         item["name"] = item.get("name") or data["info"].get("shortName") or item["symbol"]
         item["sector"] = data["info"].get("sector") or data["info"].get("industry") or "Unknown"
         item["financials_data"] = data
@@ -718,8 +795,8 @@ def collect_universe(markets: list[str] = ("US", "KR"), refresh_budget: int | No
             time.sleep(TICKER_SLEEP_SEC)  # rate limiting — 캐시 읽기·회로차단 중엔 호출이 없으니 안 쉼
 
     if refresh_budget is not None:
-        logger.info("이번 주 갱신 결과 — 라이브 성공 %d / 캐시 폴백 %d / 완전 실패 %d (회로차단기 작동: %s)",
-                    run_state["live_ok"], run_state["cache_fallback"], run_state["no_data_at_all"],
+        logger.info("이번 주 갱신 결과 — 라이브 성공 %d / 캐시 폴백 %d / 완전 실패 %d / 원천 재무표 공백 %d (회로차단기 작동: %s)",
+                    run_state["live_ok"], run_state["cache_fallback"], run_state["no_data_at_all"], run_state["source_empty"],
                     run_state["circuit_tripped"])
     logger.info("재무 데이터 수집 완료: %d 종목", len(result))
     return result, run_state
