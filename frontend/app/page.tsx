@@ -1,6 +1,5 @@
 "use client";
 
-import WelcomePanel from "@/src/components/WelcomePanel";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMarket } from "@/src/contexts/MarketContext";
 import { BigChart, RangeBar, Sparkline, lastN, type Point } from "@/src/components/MacroChart";
@@ -48,6 +47,8 @@ type Ref = { market: string; symbol: string; name?: string | null };
 type Tagged = Ref & { tags: string[] };
 interface WeekBrief {
   week: string;
+  generated_at?: string;
+  created_at?: string;
   us?: { index_chg_1w: number | null };
   kr?: { index_chg_1w: number | null };
   regime?: Partial<Record<Mkt, { combos: { name: string }[] }>> | null;
@@ -179,7 +180,7 @@ function MarketBlock({ m, brief, cands, radar, onRadar, inst }: {
 
 // 이번 주 한눈에(2026-11-15) - 개요 맨 위. 브리핑 🎯·회고 대기·두 시장 한 줄. 값은 최신 브리핑 그대로(새로 계산하지 않음).
 function WeekGlance({ brief, due }: { brief: WeekBrief | null; due: number | null }) {
-  if (!brief) return null;
+  if (!brief) return <Section title="이번 주 한눈에"><p>브리핑 자료가 없습니다. <a href="/briefing" className="underline">브리핑 확인</a></p></Section>;
   const f = brief.week_focus;
   const combo = (m: Mkt) => (brief.regime?.[m]?.combos ?? []).map((c) => c.name).join("·");
   const row = (icon: string, label: string, body: ReactNode, href?: string) => (
@@ -191,7 +192,7 @@ function WeekGlance({ brief, due }: { brief: WeekBrief | null; due: number | nul
   );
   const more = f ? Object.values(f.stock_total ?? {}).reduce((a, b) => a + b, 0) - f.stocks.length : 0;
   return (
-    <Section title="이번 주 한눈에" sub={`${brief.week.slice(5).replace("-", "/")} 주 브리핑 기준 - 추천이 아니라 먼저 들여다볼 곳`}>
+    <Section title="이번 주 한눈에" sub={`대상 주간 ${brief.week}${brief.generated_at || brief.created_at ? " · 생성 " + (brief.generated_at || brief.created_at) : ""}`}>
       {row("🌐", "시장", (["US", "KR"] as Mkt[]).map((m, i) => (
         <span key={m}>{i > 0 && <span style={{ color: "var(--text-faint)" }}> · </span>}
           {m === "US" ? "🇺🇸 S&P 500" : "🇰🇷 KOSPI"} <b style={{ color: "var(--text-primary)", fontVariantNumeric: "tabular-nums" }}>{sgn(brief[m === "US" ? "us" : "kr"]?.index_chg_1w)}</b>
@@ -207,7 +208,7 @@ function WeekGlance({ brief, due }: { brief: WeekBrief | null; due: number | nul
               <span className="text-[12px]" style={{ color: "var(--text-muted)" }}> {t.label ? (LABEL_KO[t.label] ?? t.label) : "실적 먼저"}</span>
             </a>
           </span>
-        )), f ? "/briefing#focus" : undefined)}
+        )), f ? "/radar" : undefined)}
       {f && f.stocks.length > 0 && row("⭐", "볼 후보", <>
         {f.stocks.map((x, i) => (
           <span key={`${x.market}:${x.symbol}`}>{i > 0 && <span style={{ color: "var(--text-faint)" }}> · </span>}
@@ -216,10 +217,10 @@ function WeekGlance({ brief, due }: { brief: WeekBrief | null; due: number | nul
           </span>
         ))}
         {more > 0 && <a href="/watchlist" className="hover:underline" style={{ color: "var(--text-muted)" }}> 외 {more}곳</a>}
-      </>, "/briefing#focus")}
-      {row("🔁", "회고", due == null ? "…" : due > 0
+      </>, "/watchlist")}
+      {row("🔁", "회고", due == null ? "확인 중 또는 조회 불가" : due > 0
         ? <span><b style={{ color: "var(--accent)" }}>판단 남길 회고 {due}건</b> - 브리핑에서 맞았다·틀렸다·애매 하나만 누르면 됩니다</span>
-        : <span style={{ color: "var(--text-faint)" }}>도착한 회고 없음</span>, due ? "/briefing#reviews" : "/notes")}
+        : <span style={{ color: "var(--text-faint)" }}>도착한 회고 없음</span>, "/my?view=notes")}
     </Section>
   );
 }
@@ -272,7 +273,7 @@ export default function HomePage() {
       .catch(() => setMacro(null));
     fetch("/api/notes").then(r => r.json())
       .then(d => setDue((Array.isArray(d?.observations) ? d.observations : []).filter((o: ObservationT) => obsStatus(o) === "due").length))
-      .catch(() => setDue(0));
+      .catch(() => setDue(null));
     fetch("/api/briefing")
       .then(r => r.json())
       .then(d => setBrief(Array.isArray(d?.briefings) && d.briefings.length ? d.briefings[0] : null))
@@ -290,7 +291,7 @@ export default function HomePage() {
   // 브리핑의 "개요에서 자세히"(/#regime) - 시장 환경 칸은 데이터가 온 뒤에 생겨서 브라우저 기본 이동이 놓친다(2026-11-07)
   useEffect(() => {
     if (regime && loaded && typeof window !== "undefined" && window.location.hash === "#regime")
-      document.getElementById("regime")?.scrollIntoView({ block: "start" });
+      { const el = document.getElementById("regime"); const details = el?.closest("details"); if (details) details.open = true; el?.scrollIntoView({ block: "start" }); }
   }, [regime, loaded]);
 
   if (!loaded) return (
@@ -302,14 +303,20 @@ export default function HomePage() {
   return (
     <div className="space-y-3">
       {/* 공통 머리말 - 시장 탭 없이 한 장(2026-10-25). 맨 위 '이번 주 한눈에', 시장별 이름 줄, 그 아래 시장 환경·매크로(2026-11-15) */}
-      <PageHeader title="이번 주 물밑 흐름" intro="home"
-        desc="미국·한국 두 시장에서 이번 주 바뀐 것을 이름으로. 이름을 누르면 기업 카드, 줄 제목을 누르면 해당 목록 - 순위나 추천이 아닙니다." />
+      <PageHeader title="이번 주 핵심 변화"
+        desc="시장 변화와 테마, 기업 후보를 한눈에 확인합니다. 순위와 매수 추천은 제공하지 않습니다." />
       {/* 첫 방문 안내 - 닫으면 이 브라우저에서는 안 보인다(2026-10-23) */}
-      <WelcomePanel />
+
 
       <WeekGlance brief={brief} due={due} />
+      <Section title="내 관심 종목 · 일정">
+        <p className="text-sm" style={{color: "var(--text-secondary)"}}>관심 종목의 실적·공시·내부자 매수와 관찰 기록을 확인하세요.</p>
+        <div className="flex flex-wrap gap-4 mt-2 text-sm underline"><a href="/briefing#mine">이번 주 내 종목 소식</a><a href="/calendar">전체 일정</a><a href="/my">내 관심</a></div>
+      </Section>
+      <details className="rounded-xl border p-3" style={{borderColor:"var(--border)"}}>
+        <summary className="cursor-pointer font-semibold">시장별 세부 변화 · 매크로</summary>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 mt-3">
         {(["US", "KR"] as Mkt[]).map((m) => (
           <MarketBlock key={m} m={m} brief={brief} cands={cands[m]} radar={radar[m]} onRadar={() => setMarket(m)} inst={inst} />
         ))}
@@ -371,6 +378,10 @@ export default function HomePage() {
           )}
         </Section>
       )}
+      </details>
+      <Section title="보고서 보관함">
+        <div className="flex flex-wrap gap-4 text-sm underline"><a href="/briefing">주간 브리핑 전문·지난 주</a><a href="/report">월간 보고서·PDF</a></div>
+      </Section>
     </div>
   );
 }

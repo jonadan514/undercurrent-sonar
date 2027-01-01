@@ -6,7 +6,7 @@ import StockLink from "@/src/components/StockLink";
 import { krStockName } from "@/src/lib/krStockNames";
 import { CHECK_KO, CHECK_VAL_KO, DECISION_COLOR, DECISION_KO, HORIZON_KO, OutcomeLine, SOURCE_KO, pct, type Decision } from "@/src/components/DecisionPanel";
 
-// 내 검토 기록 성적(2026-11-15, 사용자: 3개월 가상 매수 검증) - 결정별·출처별로 4·12·26주 뒤 수익률과 시장 벤치마크(SPY·코스피200) 대비.
+// 내 판단 기록과 결과(2026-11-15, 사용자: 3개월 가상 매수 검증) - 결정별·출처별로 4·12·26주 뒤 수익률과 시장 벤치마크(SPY·코스피200) 대비.
 // 분포(건수·중앙값)와 '시장보다 나았던 건수'만 - 점수·순위 없음(원칙 1). 기간이 안 지난 기록은 세지 않는다.
 
 const median = (xs: number[]) => {
@@ -68,15 +68,15 @@ export default function DecisionScorecard() {
   const by = (k: "decision" | "source", v: string) => rows.filter((r) => r[k] === v);
   const nameOf = (r: Decision) => r.market === "KR" ? (r.name && r.name !== r.symbol ? r.name : krStockName(r.symbol)) : r.symbol;
   return (
-    <Section id="mine" title="내 검토 기록 성적" sub="기업 카드에서 누른 관심·보류·제외 · 시장 벤치마크(미국 SPY, 한국 코스피200) 대비">
+    <Section id="mine" title="내 판단 기록과 결과" sub="기업 카드에서 누른 가상 매수·보류·제외 · 시장 벤치마크(미국 SPY, 한국 코스피200) 대비">
       {rows.length === 0 ? (
         <p className="text-[13px]" style={{ color: "var(--text-muted)" }}>
-          아직 검토 기록이 없습니다. 기업 카드 아래 &apos;검토 기록&apos;에서 관심·보류·제외를 누르면 여기 쌓이고, 4주 뒤부터 결과가 나옵니다.
+          아직 판단 기록이 없습니다. 기업 카드 아래 &apos;판단 기록&apos;에서 가상 매수·보류·제외를 누르면 여기 쌓이고, 4주 뒤부터 결과가 나옵니다.
         </p>
       ) : (
         <div className="space-y-4">
           <Table title="결정" groups={(["watch", "hold", "pass"] as const).map((k) => ({ key: k, label: DECISION_KO[k], color: DECISION_COLOR[k], rows: by("decision", k) }))} />
-          <Table title="'관심'의 출처" groups={(["tool", "blog", "other"] as const).map((k) => ({ key: k, label: SOURCE_KO[k], rows: by("source", k).filter((r) => r.decision === "watch") }))} />
+          <Table title="가상 매수의 출처" groups={(["tool", "blog", "other"] as const).map((k) => ({ key: k, label: SOURCE_KO[k], rows: by("source", k).filter((r) => r.decision === "watch") }))} />
           <div>
             <p className="h-sub mb-1">최근 기록</p>
             {rows.slice(0, 30).map((r) => (

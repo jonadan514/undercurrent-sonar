@@ -8,7 +8,7 @@ let cache: Promise<Set<string>> | null = null;   // 한 화면에 버튼이 여�
 function myKeys(): Promise<Set<string>> {
   cache ??= fetch("/api/watchlist/my").then((r) => r.json())
     .then((rows) => new Set<string>((Array.isArray(rows) ? rows : []).map((x: { market: string; symbol: string }) => `${x.market}:${x.symbol}`)))
-    .catch(() => new Set<string>());
+    .catch(() => new Set<string>()).finally(() => { cache = null; });
   return cache;
 }
 
@@ -22,19 +22,19 @@ export default function MyWatchBtn({ market, symbol, name, size = "sm" }: { mark
       const r = await fetch("/api/watchlist/my", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ market, symbol, name: name ?? null }) });
       if (!r.ok) throw new Error();
-      (await myKeys()).add(key);
+      cache = null;
       setState("in");
     } catch { setState("out"); }
   };
   const cls = size === "md" ? "text-[12.5px] px-2.5 py-1" : "text-[12px] px-2 py-0.5";
   if (state === "loading") return null;
   if (state === "in") {
-    return <a href="/watchlist" className={`${cls} rounded whitespace-nowrap hover:brightness-125`} title="내 워치리스트에 있음 - 빼기는 워치리스트 화면에서"
-      style={{ background: "#ffb02022", color: "#ffb020" }}>⭐ 관심 중</a>;
+    return <a href="/my" className={`${cls} rounded whitespace-nowrap hover:brightness-125`} title="내 관심에 저장됨 - 목록에서 빼기"
+      style={{ background: "#ffb02022", color: "#ffb020" }}>⭐ 지켜보는 중</a>;
   }
   return (
     <button onClick={add} disabled={state === "saving"} className={`${cls} rounded whitespace-nowrap hover:brightness-125`}
-      title="내 워치리스트에 담기 - 다음 주부터 브리핑 ⭐ 칸에서 실적 발표·공시·내부자 매수가 따라옵니다"
-      style={{ border: "1px solid #ffb02066", color: "#ffb020" }}>{state === "saving" ? "담는 중…" : "☆ 관심 담기"}</button>
+      title="내 관심 목록에 저장 - 다음 주부터 브리핑 ⭐ 칸에서 실적 발표·공시·내부자 매수가 따라옵니다"
+      style={{ border: "1px solid #ffb02066", color: "#ffb020" }}>{state === "saving" ? "담는 중…" : "☆ 지켜보기"}</button>
   );
 }

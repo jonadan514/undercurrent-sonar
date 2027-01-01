@@ -1163,7 +1163,7 @@ function WeekPicker({ weeks, idx, onPick, generatedAt }: { weeks: string[]; idx:
         <button onClick={() => onPick(0)} className="h-8 shrink-0 rounded-lg px-2.5 text-[12px]"
           style={{ background: "#ffb02014", border: "1px solid #ffb02044", color: "#ffb020" }}>최신</button>
       )}
-      {generatedAt && <span className="ml-auto hidden sm:inline text-[12px] truncate" style={{ color: "var(--text-faint)" }}>{generatedAt} 생성</span>}
+      {generatedAt && <span className="ml-auto text-[12px] break-words" style={{ color: "var(--text-faint)" }}>생성 시각 {generatedAt}</span>}
     </div>
   );
 }
@@ -1210,7 +1210,7 @@ export default function BriefingPage() {
   return (
     <div className="max-w-5xl">
       <PageHeader title="주간 브리핑" intro="briefing"
-        asOf={!loading && <AsOf date={briefings[0]?.week} cadence="매주 월요일 아침" staleDays={8} />}
+        asOf={!loading && <AsOf date={b?.week} label="대상 주간" cadence="매주 월요일 아침" staleDays={idx > 0 ? Infinity : 8} />}
         desc="지난주를 돌아보고 이번 주를 준비하는 문서. 한 주씩 봅니다 - 맨 위 ⭐ 내 관심 종목부터, 목차를 누르면 해당 항목으로 갑니다." />
 
       {loading ? (

@@ -9,49 +9,24 @@ import StockSearch from "@/src/components/StockSearch";
 // 이번 주(월요일 갱신) → 분기(실적 주기) → 종목 → 돌아보기. 가이드는 도움말이라 맨 아래 따로.
 // 예전 구성(오늘/시장/종목/관리)은 주간 도구인데 "오늘"이었고, 핵심인 테마 레이더가 섹터 다음에 묻혀
 // 있었으며, 매주 보는 화면과 분기마다 보는 화면이 한 그룹에 섞여 있었다.
-const NAV_GROUPS = [
-  {
-    label: "이번 주",
-    items: [
-      { href: "/",          label: "개요",       emoji: "📊", color: "#ffb020" },
-      { href: "/radar",     label: "테마 레이더", emoji: "📡", color: "#ffb020" },
-      { href: "/briefing",  label: "주간 브리핑", emoji: "📰", color: "#ffb020" },
-    ],
-  },
-  {
-    label: "월·분기",
-    items: [
-      { href: "/calendar",  label: "일정",       emoji: "📆", color: "#ffb020" },   // 2026-11-07
-      { href: "/report",    label: "월간 보고서", emoji: "📑", color: "#ffb020" },   // 2026-11-07
-      { href: "/quarterly", label: "분기 리서치", emoji: "🗓️", color: "#ffb020" },
-    ],
-  },
-  {
-    label: "종목",
-    items: [
-      { href: "/watchlist", label: "워치리스트",  emoji: "🔭", color: "#ffb020" },
-      { href: "/investors", label: "유명 투자자 13F", emoji: "🏦", color: "#ffb020" },
-    ],
-  },
-  {
-    label: "돌아보기",
-    items: [
-      { href: "/notes",     label: "관찰 노트",  emoji: "📝", color: "#ffb020" },
-      { href: "/scorecard", label: "성적표",     emoji: "📈", color: "#ffb020" },
-    ],
-  },
-] as const;
-
-const HELP_ITEM = { href: "/guide", label: "가이드", emoji: "📖", color: "#ffb020" } as const;
+const NAV_GROUPS = [{ label: "리서치", items: [
+  { href: "/", label: "홈", emoji: "🏠", color: "#ffb020", paths: ["/", "/briefing", "/report", "/calendar"] },
+  { href: "/radar", label: "테마", emoji: "📡", color: "#ffb020", paths: ["/radar", "/sector", "/quarterly"] },
+  { href: "/watchlist", label: "기업 후보", emoji: "🔭", color: "#ffb020", paths: ["/watchlist", "/company", "/investors", "/scorecard"] },
+  { href: "/my", label: "내 관심", emoji: "⭐", color: "#ffb020", paths: ["/my", "/notes"] },
+] }] as const;
+const active = (pathname: string, paths: readonly string[]) => paths.some(p => pathname === p || (p !== "/" && pathname.startsWith(p + "/")));
+const HELP_ITEM = { href: "/guide", label: "도움말", emoji: "📖", color: "#ffb020" } as const;
 
 // 데이터 상태 요약(2026-10-21) - 정기 수집 20여 개의 마지막 저장 시각(/api/data/health). 누르면 /status.
 // 예전에는 옛 표(data_costs) 하나의 날짜를 보고 "Weekly Market Analysis 실행 권장"을 띄웠다 - 지금 화면을 움직이는 수집과 무관했다.
-type HealthSummary = { total: number; ok: number; late: number; missing: number; partial?: number; failed?: number };
+type HealthSummary = { total: number; ok: number; late: number; missing: number; partial?: number; failed?: number; sourceOnlyPartial?: boolean };
 function healthLabel(h: HealthSummary | null): { label: string; sub: string | null; color: string } {
   if (!h) return { label: "데이터 상태 확인 중", sub: null, color: "#423e33" };
   if (h.ok === h.total) return { label: `데이터 ${h.total}개 모두 정상`, sub: null, color: "#4ade80" };
+  if (h.sourceOnlyPartial && !h.late && !h.missing && !h.failed) return { label: "데이터 · 원천 자료 부족", sub: "상세 사유 확인", color: "#a8a29e" };
   const parts = [h.late > 0 ? `지연 ${h.late}` : null, h.missing > 0 ? `없음 ${h.missing}` : null, h.partial ? `부분 ${h.partial}` : null, h.failed ? `실패 ${h.failed}` : null].filter(Boolean).join(" · ");
-  return { label: `데이터 ${h.total}개 중 ${parts}`, sub: "눌러서 어떤 데이터인지 보기", color: h.failed || h.missing ? "#f87171" : "#facc15" };
+  return { label: `데이터 ${h.total}개 중 ${parts}`, sub: "상세 사유 확인", color: h.failed || h.missing ? "#f87171" : h.late || !h.sourceOnlyPartial ? "#facc15" : "#a8a29e" };
 }
 
 function SidebarInner({
@@ -104,12 +79,14 @@ function SidebarInner({
             >
               {group.label}
             </p>
-            {group.items.map(({ href, label: itemLabel, emoji, color: itemColor }) => {
-              const isActive = href === "/" ? pathname === "/" : pathname.startsWith(href);
+            {group.items.map(({ href, label: itemLabel, emoji, color: itemColor, paths }) => {
+              const isActive = active(pathname, paths);
               return (
                 <Link
                   key={href}
                   href={href}
+                  onClick={onClose}
+                  aria-current={isActive ? "page" : undefined}
                   className="flex items-center gap-2.5 px-3 py-1.5 text-[13px] transition-all duration-150 relative my-0.5"
                   style={{
                     color: isActive ? "#ece7d8" : "#726b58",
@@ -147,6 +124,7 @@ function SidebarInner({
       <div className="shrink-0 px-2 pb-2">
         <Link
           href={HELP_ITEM.href}
+          onClick={onClose}
           className="flex items-center gap-2.5 px-3 py-1.5 text-[13px] transition-all duration-150"
           style={{
             color: pathname.startsWith(HELP_ITEM.href) ? "#ece7d8" : "#726b58",
@@ -198,7 +176,12 @@ export default function Navigation() {
   useEffect(() => {
     fetch("/api/data/health")
       .then((r) => r.json())
-      .then((d) => setHealth(d && typeof d.summary?.total === "number" ? d.summary : null))
+      .then((d) => {
+        if (!d || typeof d.summary?.total !== "number") return setHealth(null);
+        const partial = Array.isArray(d.items) ? d.items.filter((x: {status:string}) => x.status === "partial") : [];
+        const sourceOnlyPartial = partial.length > 0 && partial.length === d.summary.partial && partial.every((x: {key:string; detail?: Record<string,unknown>; expected?:number; processed?:number; stored?:number}) => x.key.startsWith("screen_") && x.expected != null && x.expected === x.processed && x.processed === x.stored && Number(x.detail?.source_empty) > 0 && x.detail?.collection_failures === 0 && x.detail?.unverified === 0 && x.detail?.price_missing === 0 && !x.detail?.basis_stale);
+        setHealth({...d.summary, sourceOnlyPartial});
+      })
       .catch(() => {});
   }, [pathname]);
 
@@ -217,6 +200,9 @@ export default function Navigation() {
         <SidebarInner health={health} />
       </aside>
 
+      <nav aria-label="주요 메뉴" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t md:hidden print:hidden bg-[#0a0a08]" style={{ borderColor: "var(--border)", paddingBottom: "env(safe-area-inset-bottom)" }}>
+        {NAV_GROUPS[0].items.map(({href, label, emoji, paths}) => <Link key={href} href={href} aria-current={active(pathname, paths) ? "page" : undefined} className="flex flex-col items-center py-2 text-xs" style={{color: active(pathname, paths) ? "#ffb020" : "var(--text-muted)"}}><span aria-hidden>{emoji}</span>{label}</Link>)}
+      </nav>
       {/* ── 모바일: 햄버거 버튼 ── */}
       <button
         className="md:hidden print:hidden fixed top-0 left-0 z-[60] flex items-center justify-center w-14 h-14"

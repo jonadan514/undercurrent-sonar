@@ -69,9 +69,9 @@ export default function StatusPage() {
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: st.color }} />
                     <span className="font-semibold min-w-[11rem]" style={{ color: "var(--text-primary)" }}>{x.label}</span>
                     <span className="text-[12px] min-w-[6rem]" style={{ color: "var(--text-muted)" }}>{x.cadence}</span>
-                    <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>{kst(x.last)}</span>
+                    <span className="text-[12px]" style={{ color: "var(--text-secondary)" }} title="마지막 저장 또는 수집 실행 시각 (한국 시간)">{kst(x.last)}</span>
                     <span className="text-[12px]" style={{ color: st.color }}>{x.status === "missing" ? "없음" : `${ago(x.age_days)} · ${st.label}`}</span>
-                    {x.basis && <span className="text-[12px]">기준 {x.basis}{x.detail?.basis_stale ? " (7일 초과)" : ""}</span>}
+                    {x.basis && <span className="text-[12px]">자료 기준 {x.basis}{x.detail?.basis_stale ? " (7일 초과)" : ""}</span>}
                     {x.detail?.source && <span className="text-[12px]">출처 {x.detail.source}</span>}
                     {x.expected != null && <span className="text-[12px]">처리 {x.processed ?? "-"} / {x.expected}</span>}
                     {x.stored != null && <span className="text-[12px]">저장 {x.stored}</span>}

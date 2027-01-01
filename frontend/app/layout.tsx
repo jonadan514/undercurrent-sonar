@@ -37,7 +37,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             {/* 모든 페이지를 같은 1280px 가운데 컨테이너에 둔다(2026-10-04). 예전엔 페이지마다 폭 제한이
                 없거나(개요·섹터·성적표) 왼쪽 정렬(브리핑·가이드)이라, 넓은 화면에서 시장 탭과 본문이 어긋났다.
                 읽기용 페이지(브리핑·가이드)는 이 안에서 자기 폭(max-w-3xl 등)을 그대로 쓴다. */}
-            <main className="flex-1 overflow-y-auto px-4 pt-8 pb-6 md:px-7 print:overflow-visible print:p-0">
+            <main className="flex-1 overflow-y-auto px-4 pt-8 pb-24 md:pb-6 md:px-7 print:overflow-visible print:p-0">
               <div className="mx-auto w-full max-w-[1280px]">
                 <PageMarketTabs />
                 {children}
