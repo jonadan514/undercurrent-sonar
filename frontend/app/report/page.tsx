@@ -537,7 +537,7 @@ function ReportView() {
 
       <MonthGlance r={r} />
 
-      <Section title="이달 요약" sub="아래 칸의 사실만으로 GPT가 쓴 글 · 숫자는 넣지 않음" tone="warm" className="print-avoid-break">
+      <details open className="print-avoid-break"><summary className="cursor-pointer text-sm">이달 해설 (GPT)</summary><Section title="이달 해설" sub="아래 칸의 사실만으로 GPT가 쓴 글 · 숫자는 넣지 않음" tone="warm" className="print-avoid-break">
         {r.summary ? (
           <div className="space-y-3">
             {r.summary.split(/\n\s*\n/).map((p, i) => {
@@ -554,6 +554,7 @@ function ReportView() {
           : <p className="text-[13px]" style={MUTED}>이번 달은 요약을 만들지 못했습니다. 아래 칸을 보세요.</p>}
       </Section>
 
+      </details>
       <Section id="s1" title="1. 시장 환경" sub="주별 조합 이름" className="print-avoid-break"><RegimeBlock r={r.regime} weeks={r.weeks} /></Section>
       <Section id="s2" title="2. 테마 흐름" sub="세 축(뉴스·실적·주가) 라벨과 실적 축 변화"><ThemeFlow t={r.themes} weeks={r.weeks} /></Section>
       <Section id="s3" title="3. 주시할 뉴스" sub="라벨이 붙은 테마별 · 주마다 한 건씩, 원문 제목 그대로"><NewsBlocks news={r.news} /></Section>

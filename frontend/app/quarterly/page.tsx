@@ -520,13 +520,13 @@ export default function QuarterlyPage() {
   // 폭: 896px(max-w-4xl)이라 소속 기업 표가 좁고 줄바꿈이 많았다 - 워치리스트와 같은 1280px(2026-10-04)
   return (
     <div className="mx-auto max-w-[1280px]" style={{ color: "var(--text-primary)" }}>
-      <PageHeader title="이번 분기 테마 4칸 분류" intro="quarterly"
+      <PageHeader title="분기 테마 비교" intro="quarterly"
         desc="순위도, 매수 추천도 없습니다. 재무 신호와 뉴스 비율 두 축을 각각 보여주고, 두 축이 어긋나는 자리를 가장 먼저 보시라고 권합니다." />
 
       {!loading && fiscalYear != null && (
         <p className="mt-3 text-[12px]" style={{ color: FAINT }}>
-          기준 분기 {fiscalYear}Q{fiscalQuarter}
-          {computedAt && <> · <span style={{ color: "var(--text-secondary)" }}>{Number(computedAt.slice(5, 7))}/{Number(computedAt.slice(8, 10))} 계산</span>
+          자료 대상 {fiscalYear}Q{fiscalQuarter} {rerunNoNews && "· 기존 분류 (뉴스 비교 대기)"}
+          {computedAt && <> · <span style={{ color: "var(--text-secondary)" }}>{computedAt.slice(0, 10)} 분류</span>
             <span title="분기 실적 공시가 다 나온 뒤(분기 끝 + 약 6주) 다시 계산합니다. 4분기 실적은 내년 2월 중순(미국)·3월 말(한국 사업보고서) 마감 뒤."> (다음 계산: 공시 마감 뒤)</span></>}
           {" "}· {market === "KR" ? "한국" : "미국"} 시장 · 유니버스
           매출 증가율 중앙값{" "}

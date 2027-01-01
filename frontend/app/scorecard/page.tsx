@@ -9,7 +9,6 @@ import PageHeader from "@/src/components/PageHeader";
 import EmptyState from "@/src/components/EmptyState";
 import { Section } from "@/src/components/Section";
 import Note from "@/src/components/Note";
-import DecisionScorecard from "@/src/components/DecisionScorecard";
 
 // scripts/compute_pick_returns.py의 HORIZONS와 반드시 일치해야 함.
 const HORIZONS = [30, 60, 90, 180, 365, 730] as const;
@@ -171,7 +170,7 @@ export default function ScorecardPage() {
   const [data, setData] = useState<ScorecardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   // 등급별/게이트별 카드는 기간 하나를 골라서 보여준다 — 장기 투자 검증이 핵심이라 1년을 기본값으로.
-  const [breakdownHorizon, setBreakdownHorizon] = useState<number>(365);
+  const [breakdownHorizon, setBreakdownHorizon] = useState<number>(90);
 
   useEffect(() => {
     setData(null);
@@ -190,8 +189,8 @@ export default function ScorecardPage() {
   if (error) {
     return (
       <div className="space-y-2">
-        <PageHeader title="성적표" intro="scorecard" desc="과거 워치리스트 후보의 수익률과, 브리핑·레이더 신호의 사후 확인." />
-        <DecisionScorecard />
+        <PageHeader title="필터 검증" intro="scorecard" desc="과거 워치리스트 후보의 수익률과, 브리핑·레이더 신호의 사후 확인." />
+        <a href="/my?view=decisions" className="text-sm underline">내 판단 결과 보기</a>
         <EmptyState title="아직 집계된 후보 수익률이 없습니다" hint="매주 일요일 밤 자동 집계 뒤 표시됩니다. 아래 신호 사후 확인은 따로 집계됩니다." />
         <SignalSection market={market} />
       </div>
@@ -211,28 +210,31 @@ export default function ScorecardPage() {
     { key: "benchmark", label: `${indexName} 단순 보유`, desc: "기준선" },
     { key: "filtered_equal_weight", label: "필터 통과 종목 균등매수", desc: "정량 필터가 값을 더했는가" },
   ];
-  const bdCol = `fwd_${breakdownHorizon}d_ret`;
+  const available = HORIZONS.filter(h => comparisonRows.some(({key}) => data.comparison[key][`fwd_${h}d_ret`] != null));
+  const horizon = available.some(h => h === breakdownHorizon) ? breakdownHorizon : available[available.length - 1];
+  const bdCol = `fwd_${horizon}d_ret`;
 
   return (
     <div className="space-y-2">
-      <PageHeader title="성적표" intro="scorecard"
+      <PageHeader title="필터 검증" intro="scorecard"
         asOf={<InfoTooltip content="과거 후보·신호에 실제 주가를 대조한 사후 검증입니다. 결과가 기대와 다를 수 있고, 그게 이 화면의 목적입니다." />}
         desc={data.earliest_date && data.latest_date
           ? `워치리스트 후보 ${data.earliest_date} ~ ${data.latest_date} · ${data.total_picks}개, 아래는 브리핑·레이더 신호의 사후 확인`
           : "아직 집계된 데이터가 없습니다 (매주 일요일 자동 집계)."} />
 
       {/* 내 검토 기록 성적(2026-11-15) - 맨 위. 3개월 가상 매수 검증 */}
-      <DecisionScorecard />
+      <a href="/my?view=decisions" className="text-sm underline">내 판단 결과 보기</a>
 
       {/* 2-way 비교 — 30일~2년까지 한 번에 (단기 30/60/90 스윙 검증, 180일 이후는 장기 펀더멘털 검증) */}
-      <Section title="후보 수익률 비교" sub="통과 후보 vs 지수, 30일~2년"
+      <Section title="후보 수익률 비교" sub="결과가 집계된 기간만 표시"
         info="180일(6개월)부터는 1~3년 펀더멘털 보유 검증용입니다. 짧은 창(30~90일)은 참고용 스윙 검증입니다.">
+        {available.length === 0 && <p className="text-sm">아직 결과가 집계된 기간이 없습니다.</p>}
         <div className="overflow-x-auto">
           <table className="w-full text-[13px]">
             <thead>
               <tr style={{ color: "var(--text-muted)" }}>
                 <th className="text-left py-1.5 font-semibold">비교 대상</th>
-                {HORIZONS.map((h) => (
+                {available.map((h) => (
                   <th key={h} className="text-right py-1.5 font-semibold whitespace-nowrap">{HORIZON_LABEL[h]} 후</th>
                 ))}
                 <th className="text-right py-1.5 font-semibold">표본수</th>
@@ -247,7 +249,7 @@ export default function ScorecardPage() {
                       <div className="font-semibold whitespace-nowrap" style={{ color: "var(--text-primary)" }}>{label}</div>
                       <div className="text-[11px]" style={{ color: "var(--text-faint)" }}>{desc}</div>
                     </td>
-                    {HORIZONS.map((h) => {
+                    {available.map((h) => {
                       const v = b[`fwd_${h}d_ret`];
                       return (
                         <td key={h} className="text-right font-bold" style={{ color: pctColor(v) }}>{pct(v)}</td>
@@ -265,17 +267,17 @@ export default function ScorecardPage() {
       {/* 기간 선택 — F-Score 구간별 카드에 적용(게이트는 2026-08에 없앴다 - 문구만 남아 있던 것을 10-21 정리) */}
       {/* Piotroski 구간별 */}
       {/* 기간 선택은 이 칸 오른쪽에(2026-10-25 화면 통일 - 예전엔 따로 한 칸을 차지했다) */}
-      <Section title={`F-Score 구간별 이후 ${HORIZON_LABEL[breakdownHorizon]} 수익률`}
+      <Section title={`F-Score 구간별 이후 ${horizon == null ? "기간 대기" : HORIZON_LABEL[horizon]} 수익률`}
         info="스크리닝 시점 Piotroski F-Score 구간이 실제 수익률 순서와 대응하는지 확인합니다. 점수가 높을수록 수익률도 높다면 필터가 실제로 값을 더하고 있다는 뜻입니다."
         right={<div className="flex rounded-lg overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-            {HORIZONS.map((h) => (
+            {available.map((h) => (
               <button
                 key={h}
                 onClick={() => setBreakdownHorizon(h)}
                 className="px-2.5 py-1 text-[11px] font-semibold transition-colors"
                 style={{
-                  background: breakdownHorizon === h ? "#ffb02022" : "transparent",
-                  color: breakdownHorizon === h ? "#ffb020" : "var(--text-faint)",
+                  background: horizon === h ? "#ffb02022" : "transparent",
+                  color: horizon === h ? "#ffb020" : "var(--text-faint)",
                 }}
               >
                 {HORIZON_LABEL[h]}

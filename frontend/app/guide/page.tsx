@@ -46,7 +46,7 @@ export default function GuidePage() {
       <GuideTabs />
       {/* Header */}
       <div>
-        <PageHeader title="사용 설명서" desc="미국(S&P 500·400) · 한국(시총 3000억+) 개인 투자자용 테마·재무 리서치 대시보드" />
+        <PageHeader title="사용 설명서" desc="미국·한국 테마 및 기업 리서치" />
         <div className="flex flex-wrap gap-2 mt-3">
           <a
             href="#glossary"
@@ -58,67 +58,18 @@ export default function GuidePage() {
         </div>
       </div>
 
-      {/* ── 완전 초보자 시작 가이드 ── */}
       <Card>
-        <SectionTitle>📌 처음이라면 — 4단계로 좁혀가기</SectionTitle>
-        <p className="text-[12px] mb-4 leading-relaxed" style={{ color: "var(--text-muted)" }}>
-          Undercurrent Sonar는 <span className="text-white font-semibold">"매수하라"고 말해주는 도구가 아닙니다.</span> 대신
-          "지금 뭘 눈여겨봐야 하는가"를 테마 → 업종 맥락 → 분기 재무 → 개별 종목 순서로 좁혀가도록 만들어졌습니다.
-          투자가 처음이라면 아래 4단계를 순서대로 따라가 보세요. 각 단계는 서로 다른 화면(탭)입니다.
-        </p>
-        <div className="space-y-2 mb-5">
-          {[
-            {
-              step: "STEP 1", color: "#ffb020",
-              title: "어떤 테마가 움직이나? → 테마 레이더",
-              body: "AI 반도체·데이터센터 전력 같은 세부 산업 테마를 뉴스·실적·주가 세 축으로 봅니다. 특히 \"Hidden Strength · 숨은 강세\"(실적이 먼저 - 시장이 아직 안 움직임) 라벨이 붙은 테마를 눈여겨보세요. 뉴스만 봐서는 찾을 수 없는, 이 도구가 존재하는 이유입니다. 테마 줄의 📄 표시는 최근 7일 소속 기업의 공시(공급계약·8-K 등)와 내부자 장내 매수 건수입니다 — 세 축과 별개로, 실적 축보다 먼저 보이는 회사 쪽 움직임입니다.",
-            },
-            {
-              step: "STEP 2", color: "#facc15",
-              title: "업종 전체 흐름은 어떤가? → 섹터 분석",
-              body: "업종별 상대강도와 방향이 바뀌는 업종(3달 대비 최근 1달)을 보여줍니다. 테마 레이더에서 눈에 띈 테마가 속한 업종이 지금 강한지 약한지, 큰 흐름과 같은 방향인지 맥락을 확인하는 화면입니다.",
-            },
-            {
-              step: "STEP 3", color: "#6fb3b8",
-              title: "정말 재무로 뒷받침되나? → 분기 리서치",
-              body: "테마 레이더가 큰 그림이라면, 분기 리서치는 그 테마 소속 기업들의 분기 재무가 실제로 개선됐는지를 확인합니다. \"Hidden · 숨은 개선\"(재무는 좋아졌는데 뉴스는 아직 조용함)에 있는 테마가 가장 먼저 볼 가치가 있는 자리입니다.",
-            },
-            {
-              step: "STEP 4", color: "#4ade80",
-              title: "그 안에서 어떤 종목을 살까? → 워치리스트",
-              body: "재무 건전성 필터를 통과한 후보 중에서 밸류(싼가)와 성장(자라는가)을 같이 봅니다. 종목을 클릭하면 뉴스 기반 요약과 정성 체크리스트·메모까지 그 자리에서 남길 수 있어요. 1~3년 보유를 전제로 한 도구이니 최종 선택은 항상 본인의 판단입니다.",
-            },
-          ].map(({ step, color, title, body }) => (
-            <div key={step} className="rounded-xl p-4" style={{ background: "var(--bg-inset)", border: `1px solid ${color}33` }}>
-              <div className="flex items-center gap-2 mb-1.5">
-                <span className="text-[12px] font-black px-2 py-0.5 rounded" style={{ background: `${color}22`, color }}>{step}</span>
-                <p className="text-[13px] font-bold text-white">{title}</p>
-              </div>
-              <p className="text-[12px] leading-relaxed" style={{ color: "var(--text-muted)" }}>{body}</p>
-            </div>
-          ))}
-        </div>
-
-        <div className="rounded-xl p-4 mb-3" style={{ background: "#6fb3b808", border: "1px solid #6fb3b822" }}>
-          <p className="text-[12px] font-bold" style={{ color: "#6fb3b8" }}>💡 4단계를 다 거칠 필요는 없습니다</p>
-          <p className="text-[12px] mt-1 leading-relaxed" style={{ color: "var(--text-muted)" }}>
-            시간이 없다면 워치리스트만 봐도 됩니다 — 재무 건전성 필터를 이미 통과한 종목만 모아둔 화면이라
-            그 자체로 완결된 출발점입니다. 테마 레이더·섹터 분석·분기 리서치는 "왜 지금 이 종목인가"에 대한
-            맥락을 더 깊이 알고 싶을 때 순서대로 참고하면 됩니다.
-          </p>
-        </div>
-
-        <div className="rounded-xl p-4" style={{ background: "#ffb02008", border: "1px solid #ffb02022" }}>
-          <p className="text-[12px] font-bold" style={{ color: "#ffb020" }}>💡 가장 중요한 규칙 하나만 기억한다면</p>
-          <p className="text-[13px] font-bold text-white mt-1">보유 이유가 사라졌는지 정기적으로 점검하고, 그렇다면 매도한다</p>
-          <p className="text-[12px] mt-1" style={{ color: "var(--text-muted)" }}>
-            Undercurrent Sonar는 1~3년 펀더멘털 보유를 기본 전제로 합니다 — 단기 가격 변동에 따른 자동 손절은 없고,
-            매수·매도 실행이나 보유 종목 추적 기능도 제공하지 않습니다. 재무 건전성 필터를 통과한 후보를
-            정기적으로 다시 훑어보고, 애초에 보유 이유였던 스토리가 아직 유효한지 본인이 직접 점검하세요.
-          </p>
-        </div>
+        <SectionTitle>매주 사용하는 순서</SectionTitle>
+        <ol className="space-y-2 text-sm">
+          <li><a href="/" className="underline">홈</a> — 이번 주 변화와 일정 확인</li>
+          <li><a href="/radar" className="underline">테마</a> — 뉴스·실적·주가의 흐름 확인</li>
+          <li><a href="/watchlist" className="underline">기업 후보</a> — 재무와 포착 이유 확인</li>
+          <li><a href="/my" className="underline">내 관심</a> — 지켜보기, 관찰 및 판단 결과</li>
+        </ol>
+        <p className="mt-3 text-xs">지켜보기는 관심 목록 저장입니다. 가상 매수 판단은 별도의 기록이며 실거래가 아닙니다.</p>
+        <p className="mt-2 text-xs">추가 분석과 용어는 아래 참고 자료에서 확인할 수 있습니다.</p>
       </Card>
-
+      <details className="space-y-6"><summary className="cursor-pointer text-sm">자세한 사용법·분석 방법</summary>
       {/* 데이터 업데이트 */}
       <Card>
         <SectionTitle>데이터 업데이트 방식</SectionTitle>
@@ -394,6 +345,7 @@ export default function GuidePage() {
         </div>
       </Card>
 
+      </details>
       <GlossarySection />
 
       <p className="text-[12px] text-center pb-4" style={{ color: "#423e33" }}>

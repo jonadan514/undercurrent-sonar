@@ -107,7 +107,7 @@ export default function NotesPage() {
       ) : items.length === 0 ? (
         <EmptyState title="아직 남긴 관찰이 없습니다"
           hint={<><Link href="/radar" style={{ color: ACCENT }}>테마 레이더</Link>에서 테마를 펼쳐 &quot;흐름 이력 보기&quot;로 들어가거나,
-            <Link href="/watchlist" style={{ color: ACCENT }}> 워치리스트</Link> 종목 상세에서 &quot;관찰 남기기&quot;를 눌러 첫 가설을 적어 보세요.</>} />
+            <Link href="/watchlist" style={{ color: ACCENT }}> 기업 후보</Link> 종목 상세에서 &quot;관찰 가설 기록&quot;를 눌러 첫 가설을 적어 보세요.</>} />
       ) : shown.length === 0 ? (
         <EmptyState title={`${TAB_LABEL[tab]} 관찰이 없습니다`} />
       ) : (

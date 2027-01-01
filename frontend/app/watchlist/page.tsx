@@ -4,6 +4,7 @@ import { sectorKo } from "@/src/lib/sectorNames";
 import { weekSignalsFrom, type WeekSignals } from "@/src/lib/weekSignals";
 import { tierLabel } from "@/src/lib/valuation";
 import { classLabel } from "@/src/lib/quarterlyNames";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { externalQuoteUrl, stockHref } from "@/src/components/StockLink";
 import { X, Info, Pencil, Search } from "lucide-react";
@@ -415,425 +416,6 @@ function FilterGroup({ label, children }: { label: string; children: React.React
 }
 
 // ── 종목 상세 팝업 ────────────────────────────────────────────────────────────
-function DetailModal({ c, peer, inList, note, onAdd, onSaveNote, onClose }: {
-  c: Candidate; peer?: PeerStats; inList: boolean; note: string | null;
-  onAdd: () => void; onSaveNote: (note: string) => void; onClose: () => void;
-}) {
-  const [editingNote, setEditingNote] = useState(false);
-  const [noteDraft, setNoteDraft] = useState(note ?? "");
-  const [observing, setObserving] = useState(false);
-  const [observed, setObserved] = useState(false);
-  const [relatedThemes, setRelatedThemes] = useState<{ theme_id: string; label: string | null; linkage?: string }[]>([]);
-
-  // 이 종목이 어느 테마 레이더 테마에 속하는지 (Phase B에서 한국도 지원).
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/radar/ticker-themes?symbol=${encodeURIComponent(c.symbol)}&market=${c.market}`)
-      .then((r) => r.json())
-      .then((d) => { if (!cancelled) setRelatedThemes(d.themes ?? []); })
-      .catch(() => { if (!cancelled) setRelatedThemes([]); });
-    return () => { cancelled = true; };
-  }, [c.market, c.symbol]);
-
-  const coverColor = (v: number | null) => {
-    if (!v) return TEXT_MUTED;
-    return v >= 5 ? GOOD : v >= 3 ? WARN : v >= 1 ? CAUTION : BAD;
-  };
-  const debtColor = (v: number | null) => {
-    if (!v) return TEXT_MUTED;
-    return v <= 100 ? GOOD : v <= 150 ? WARN : v <= 200 ? CAUTION : BAD;
-  };
-
-  // 한 줄 결론 — 이미 있는 값(재무 건전성·체제 성격)으로 즉석 요약 (별도 API 없음, 순위 아님)
-  const conclParts: string[] = [];
-  if (c.piotroski != null) conclParts.push(c.piotroski >= 7 ? "재무 우수" : c.piotroski >= 5 ? "재무 양호" : "재무 보통");
-  conclParts.push(c.regime_fit === "growth" ? "성장주 성격" : c.regime_fit === "dividend" ? "배당주 성격" : "중립 성격");
-  const conclusion = conclParts.join(" · ");
-
-  // 칸 제목. 예전엔 10px·대문자·넓은 자간이라 한글이 흩어져 보이고 거의 안 보였다(2026-10-04 사용자 지적).
-  const eyebrow = "text-[12px] font-semibold";
-  const insetCard = { background: INSET_BG, border: `1px solid ${BORDER}`, borderRadius: 10 };
-
-  return (
-    // 우측 슬라이드오버 — 목록을 뒤에 남기고 상세만 오른쪽에서 밀려나온다
-    <div className="fixed inset-0 z-[70] flex justify-end" style={{ background: "rgba(0,0,0,0.5)" }} onClick={onClose}>
-      <div className="slideover-panel h-full w-full overflow-y-auto"
-        style={{ maxWidth: 780, background: PANEL_BG, borderLeft: `1px solid ${BORDER_CTRL}`, boxShadow: "-24px 0 60px rgba(0,0,0,0.5)" }}
-        onClick={(e) => e.stopPropagation()}>
-
-        {/* 헤더 — 스크롤해도 상단 고정 */}
-        <div className="sticky top-0 z-10 flex items-start justify-between px-5 py-4"
-          style={{ background: PANEL_BG, borderBottom: `1px solid ${BORDER}` }}>
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[12px] font-bold px-2 py-0.5" style={{ background: c.market === "US" ? INFO + "20" : BAD + "20", color: c.market === "US" ? INFO : BAD }}>{c.market}</span>
-              <RegimeBadge fit={c.regime_fit} />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <h2 className="text-2xl font-black" style={{ color: NUM, letterSpacing: "-0.01em" }}>{c.symbol}</h2>
-              {c.current_price != null && (
-                <span className="text-[13px]" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>{formatPrice(c.market, c.current_price)} <span style={{ color: TEXT_MUTED }}>(스크리닝 시점가)</span></span>
-              )}
-            </div>
-            {c.name && <p className="text-[13px] mt-0.5" style={{ color: TEXT_SECONDARY }}>{c.name}</p>}
-            {c.sector && c.sector !== "Unknown" && <p className="text-[12px] mt-0.5" style={{ color: TEXT_SECONDARY }}>{sectorKo(c.sector)} · {formatCap(c.market, c.market_cap)}</p>}
-            {/* 목록을 훑을 때는 이 팝업, 한 종목을 조사할 때는 기업 카드(2026-11-07 - 팝업에서 카드로 가는 길이 없었다) */}
-            <a href={stockHref(c.market, c.symbol)} className="inline-block mt-1.5 text-[12.5px] font-semibold hover:underline" style={{ color: ACCENT }}>
-              기업 카드 전체 보기 →</a>
-          </div>
-          <button onClick={onClose} className="p-1" style={{ color: TEXT_SECONDARY }}><X size={18} /></button>
-        </div>
-
-        <div className="p-5 space-y-4">
-          {/* 한 줄 결론 */}
-          <div className="p-3" style={insetCard}>
-            <p className={eyebrow + " mb-1"} style={{ color: TEXT_SECONDARY }}>한 줄 결론</p>
-            <p className="text-[14px] font-semibold" style={{ color: TEXT_PRIMARY }}>{conclusion}</p>
-          </div>
-
-          {/* 소속 테마 — 테마 레이더와의 연결 다리 (미국만) */}
-          {relatedThemes.length > 0 && (
-            <div className="p-3" style={insetCard}>
-              <p className={eyebrow + " mb-1.5"} style={{ color: TEXT_SECONDARY }}>테마 레이더 소속</p>
-              <div className="flex flex-wrap gap-1.5">
-                {relatedThemes.map((t) => {
-                  // 간접·시장 인식은 테마 신호(라벨) 계산에 들어가지 않는다 - 라벨을 붙이면
-                  // 그 신호가 이 종목에도 해당하는 것처럼 읽히므로 소속 종류만 적는다.
-                  const side = t.linkage === "perceived" ? "시장 인식" : t.linkage === "peripheral" ? "간접" : null;
-                  return side ? (
-                    <a
-                      key={t.theme_id}
-                      href="/radar"
-                      className="text-[12px] px-2.5 py-1 rounded-full transition-opacity hover:opacity-80"
-                      style={{ color: side === "시장 인식" ? PERCEIVED_FG : TEXT_MUTED, border: "1px dashed var(--border)" }}
-                    >
-                      {themeName(t.theme_id).ko} · {side}
-                    </a>
-                  ) : (
-                    <a
-                      key={t.theme_id}
-                      href="/radar"
-                      className="text-[12px] font-semibold px-2.5 py-1 rounded-full transition-opacity hover:opacity-80"
-                      style={{ background: ACCENT + "18", color: ACCENT, border: `1px solid ${ACCENT}33` }}
-                    >
-                      {themeName(t.theme_id).ko}{t.label ? ` · ${labelWithKo(t.label)}` : ""}
-                    </a>
-                  );
-                })}
-              </div>
-              {relatedThemes.some((t) => t.linkage === "perceived" || t.linkage === "peripheral") && (
-                <p className="mt-1.5 text-[11px]" style={{ color: TEXT_MUTED }}>
-                  점선 표시는 사업 소속이 아닙니다. 시장 인식은 테마 ETF 편입, 간접은 사업 비중이 작은 경우이며,
-                  둘 다 테마 신호 계산에는 들어가지 않습니다.
-                </p>
-              )}
-            </div>
-          )}
-
-          {/* 2단: 뉴스 관심도 | 기술적 타이밍(차트) */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-            <NarrativeSection c={c} />
-            <div>
-              <p className={eyebrow + " mb-1.5"} style={{ color: TEXT_SECONDARY }}>기술적 타이밍</p>
-              <StockTechPanel market={c.market} symbol={c.symbol} />
-            </div>
-          </div>
-
-          {/* 핵심 재무·체제 지표 — 이 종목이 왜 후보인지에 대한 근거 (순위 아님) */}
-          <div>
-            <p className={eyebrow + " mb-1.5"} style={{ color: TEXT_SECONDARY }}>핵심 재무 · 체제 지표</p>
-
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {/* F-Score */}
-              <div className="p-3" style={insetCard}>
-                <p className={eyebrow + " mb-1"} style={{ color: TEXT_SECONDARY }}>Piotroski F-Score</p>
-                <p className="text-2xl font-black" style={{ color: c.piotroski != null ? (c.piotroski >= 7 ? GOOD : c.piotroski >= 5 ? WARN : BAD) : TEXT_MUTED, fontVariantNumeric: "tabular-nums" }}>
-                  {c.piotroski ?? "-"}<span className="text-sm font-normal" style={{ color: TEXT_MUTED }}>/9</span>
-                </p>
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY }}>
-                  {c.piotroski != null ? (c.piotroski >= 7 ? "재무 우수" : c.piotroski >= 5 ? "보통 수준" : "취약") : "데이터 없음"}
-                </p>
-              </div>
-
-              {/* 부채비율 */}
-              <div className="p-3" style={insetCard}>
-                <p className={eyebrow + " mb-1"} style={{ color: TEXT_SECONDARY }}>부채비율</p>
-                {c.debt_ratio != null ? (
-                  <p className="text-2xl font-black" style={{ color: debtColor(c.debt_ratio), fontVariantNumeric: "tabular-nums" }}>{c.debt_ratio}%</p>
-                ) : (
-                  <p className="text-[15px] font-black leading-7" style={{ color: NOTE_COLOR[c.data_notes?.debt ?? ""] ?? TEXT_MUTED }}>
-                    {c.data_notes?.debt ?? "-"}
-                  </p>
-                )}
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY }}>
-                  {c.data_notes?.debt === "자본잠식(음수 자본)" ? "자기자본 음수 — 원인 확인 필요" : "총부채 / 자기자본"}
-                </p>
-              </div>
-
-              {/* 이자보상배율 */}
-              <div className="p-3" style={insetCard}>
-                <p className={eyebrow + " mb-1"} style={{ color: TEXT_SECONDARY }}>이자보상배율</p>
-                {c.interest_coverage != null ? (
-                  <p className="text-2xl font-black" style={{ color: coverColor(c.interest_coverage), fontVariantNumeric: "tabular-nums" }}>{c.interest_coverage.toFixed(1)}x</p>
-                ) : (
-                  <p className="text-[15px] font-black leading-7" style={{ color: NOTE_COLOR[c.data_notes?.interest ?? ""] ?? TEXT_MUTED }}>
-                    {c.data_notes?.interest ?? "-"}
-                  </p>
-                )}
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY }}>
-                  {c.data_notes?.interest === "무차입" ? "이자비용 없음 — 무차입" : "영업이익 / 이자비용"}
-                </p>
-              </div>
-
-              {/* 영업현금흐름 */}
-              <div className="p-3" style={insetCard}>
-                <p className={eyebrow + " mb-1"} style={{ color: TEXT_SECONDARY }}>영업현금흐름</p>
-                <p className="text-2xl font-black" style={{ color: c.cfo_positive_count >= 2 ? GOOD : c.cfo_positive_count === 1 ? WARN : BAD, fontVariantNumeric: "tabular-nums" }}>
-                  {c.cfo_positive_count}/2
-                </p>
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY }}>최근 2년 중 플러스 연도</p>
-              </div>
-            </div>
-
-            {/* 밸류 위치 — 위 4칸이 전부 "튼튼한가"라서, "싼가"는 따로 한 줄로 둔다.
-                단독 카드로 두는 이유: 위 격자에 끼워 넣으면 재무 건전성 지표처럼
-                읽히는데 이건 판단 기준이 다르다(같은 업종 유니버스와의 상대 위치, 2026-11-13). */}
-            <div className="p-3 mt-3" style={insetCard}>
-              <p className={eyebrow + " mb-1"} style={{ color: TEXT_SECONDARY }}>
-                밸류 위치 ({c.valuation_basis && c.valuation_basis !== "시장 후보" ? `같은 ${c.valuation_basis.split(" · ")[0]} 안에서` : "같은 시장 후보 중"})
-              </p>
-              <div className="flex items-center gap-2 flex-wrap">
-                <ValuationBadge tier={c.valuation_tier} />
-                <span className="text-[12px]" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  PSR {fmtPsr(c.psr)}
-                  <span style={{ color: TEXT_MUTED }}> · </span>
-                  PER {fmtPer(c.per)}
-                </span>
-              </div>
-              <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY }}>
-                {c.valuation_tier
-                  ? (c.valuation_basis && c.valuation_basis !== "시장 후보"
-                    ? "최근 4분기 매출·순이익 합 기준. 절대적인 고평가·저평가가 아니라 같은 업종 안에서 위치입니다."
-                    : "최근 4분기 매출·순이익 합 기준. 절대적인 고평가·저평가가 아니라 후보들 중 위치입니다.")
-                  : c.psr != null
-                    ? "같은 업종·섹터에 PSR을 구한 동료가 5곳 미만이라 등급을 나누지 않습니다(데이터 부족)."
-                    : "최근 4분기 재무나 시가총액이 없어 계산할 수 없습니다."}
-                {c.psr != null && c.per == null && " 순이익 합이 0 이하여서 PER은 표시하지 않습니다."}
-              </p>
-              {c.psr_peer_median != null && c.valuation_basis && (
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  {c.valuation_basis.startsWith("업종") ? "업종" : "섹터"}({c.valuation_basis.split(" · ")[1] ? sectorKo(c.valuation_basis.split(" · ")[1]) : ""}) 유니버스 PSR 중앙값 {fmtPsr(c.psr_peer_median)}
-                  <span style={{ color: TEXT_MUTED }}> ({c.psr_peer_n ?? "-"}곳) · 필터 통과 여부와 상관없이 같은 시장 유니버스 전체</span>
-                </p>
-              )}
-              {peer && !(c.psr_peer_median != null && c.valuation_basis) && (
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  {peer.psr != null || peer.per != null ? (
-                    <>
-                      같은 업종({sectorKo(peer.sector)}) 후보 중앙값: PSR {fmtPsr(peer.psr)}
-                      <span style={{ color: TEXT_MUTED }}> ({peer.nPsr}곳)</span>
-                      <span style={{ color: TEXT_MUTED }}> · </span>
-                      PER {fmtPer(peer.per)}
-                      <span style={{ color: TEXT_MUTED }}> ({peer.nPer}곳)</span>
-                      <span style={{ color: TEXT_MUTED }}> - 업종 전체가 아니라 필터 통과 후보 중</span>
-                    </>
-                  ) : (
-                    <span style={{ color: TEXT_MUTED }}>같은 업종({sectorKo(peer.sector)}) 후보가 {PEER_MIN}곳 미만이라 업종 비교를 하지 않습니다.</span>
-                  )}
-                </p>
-              )}
-            </div>
-
-            {/* 현금 창출 — FCF 수익률. 등급·색 판정을 하지 않는다(업종마다 정상 범위가 너무 달라
-                하나의 기준선이 거짓 라벨을 만든다 - src/analyzers/company_cashflow.py). 음수만 주의 색. */}
-            <div className="p-3 mt-3" style={insetCard}>
-              <p className={eyebrow + " mb-1"} style={{ color: TEXT_SECONDARY }}>현금 창출 (FCF 수익률)</p>
-              {c.fcf_yield_3y != null || c.fcf_yield_latest != null ? (
-                <p className="text-[13px]" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  3년 평균{" "}
-                  <span className="font-bold" style={{ color: c.fcf_yield_3y == null ? TEXT_MUTED : c.fcf_yield_3y < 0 ? CAUTION : NUM }}>
-                    {c.fcf_yield_3y == null ? "-" : `${(c.fcf_yield_3y * 100).toFixed(1)}%`}
-                  </span>
-                  <span style={{ color: TEXT_MUTED }}> · </span>
-                  {c.fcf_latest_year ?? "최근"}년{" "}
-                  <span style={{ color: c.fcf_yield_latest == null ? TEXT_MUTED : c.fcf_yield_latest < 0 ? CAUTION : NUM }}>
-                    {c.fcf_yield_latest == null ? "-" : `${(c.fcf_yield_latest * 100).toFixed(1)}%`}
-                  </span>
-                  {c.fcf_negative_years != null && c.fcf_negative_years > 0 && (
-                    <span style={{ color: CAUTION }}> · 3년 중 {c.fcf_negative_years}년 마이너스</span>
-                  )}
-                  {peer?.fcf != null && (
-                    <span style={{ color: TEXT_MUTED }}> · 같은 업종 후보 중앙값 {(peer.fcf * 100).toFixed(1)}% ({peer.nFcf}곳)</span>
-                  )}
-                </p>
-              ) : (
-                <p className="text-[13px]" style={{ color: TEXT_MUTED }}>{isFinancialSector(c.sector) ? "해당 없음 (금융업)" : "데이터 부족"}</p>
-              )}
-              <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY }}>
-                {isFinancialSector(c.sector) && c.fcf_yield_3y == null && c.fcf_yield_latest == null
-                  ? "은행·보험사는 예금·보험료 흐름이 영업현금흐름에 섞여 FCF가 사업의 현금 창출을 뜻하지 않아 계산하지 않습니다."
-                  : c.fcf_yield_3y != null
-                  ? "잉여현금흐름(영업현금흐름 - 설비투자)을 지금 시가총액으로 나눈 값. 설비투자로 해마다 출렁여서 최근 3개 회계연도 평균을 함께 봅니다. 업종마다 정상 범위가 달라 등급은 매기지 않습니다."
-                  : c.fcf_yield_latest != null
-                    ? "연속 3개 회계연도 현금흐름이 없어 3년 평균은 계산하지 않았습니다."
-                    : "연차 현금흐름표나 시가총액이 없어 계산할 수 없습니다."}
-              </p>
-            </div>
-
-            {/* 성장 위치 — 밸류와 나란히 두되 기준이 다르다는 걸 문구로 밝힌다.
-                밸류는 후보들 중 상대 순위, 성장은 절대 기준(0%/10%) -
-                무차입 흑자인데 매출이 줄어드는 가치 함정을 밸류만으로는 못 본다. */}
-            <div className="p-3 mt-3" style={insetCard}>
-              <p className={eyebrow + " mb-1"} style={{ color: TEXT_SECONDARY }}>성장 위치 (매출 3년 CAGR · 최근 분기, 절대 기준)</p>
-              <div className="flex items-center gap-2 flex-wrap">
-                <GrowthBadge tier={c.growth_tier} prefix={c.rev_q_tier || c.rev_ttm_tier ? "3년" : undefined} />
-                <GrowthBadge tier={c.rev_ttm_tier} prefix="1년" />
-                <GrowthBadge tier={c.rev_q_tier} prefix="분기" />
-                <span className="text-[12px]" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  3년 {fmtGrowthPct(c.revenue_cagr_3y)}
-                  <span style={{ color: TEXT_MUTED }}> · </span>
-                  직전 회계연도 {fmtGrowthPct(c.revenue_yoy)}
-                </span>
-                {c.op_margin_direction && (
-                  <span className="text-[12px]" style={{ color: c.op_margin_direction === "개선" ? GOOD : CAUTION }}>
-                    영업이익률 3년 {c.op_margin_direction}
-                  </span>
-                )}
-              </div>
-              {c.facts && (c.facts.from_high != null || c.facts.analysts != null) && (
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  {c.facts.from_high != null && <>52주 고점 대비 {(c.facts.from_high * 100).toFixed(1)}%</>}
-                  {c.facts.from_low != null && <> · 저점 대비 +{(c.facts.from_low * 100).toFixed(1)}%</>}
-                  {c.facts.analysts != null && <> · 애널리스트 {c.facts.analysts}명</>}
-                  {c.facts.as_of && <span style={{ color: TEXT_MUTED }}> ({Number(c.facts.as_of.slice(5, 7))}/{Number(c.facts.as_of.slice(8, 10))} 기준)</span>}
-                </p>
-              )}
-              {c.surprise && (
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  최근 실적 발표 {Number(c.surprise.date.slice(5, 7))}/{Number(c.surprise.date.slice(8, 10))}: EPS 추정치 대비{" "}
-                  <span style={{ color: c.surprise.pct > 0 ? GOOD : c.surprise.pct < 0 ? CAUTION : TEXT_MUTED }}>
-                    {c.surprise.pct > 0 ? "+" : ""}{c.surprise.pct.toFixed(1)}%
-                  </span>
-                  {c.surprise.estimate != null && c.surprise.reported != null && (
-                    <span style={{ color: TEXT_MUTED }}> (추정 {c.surprise.estimate} → 실제 {c.surprise.reported})</span>
-                  )}
-                </p>
-              )}
-              {c.rev_ttm_yoy != null && (
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  최근 1년({quarterLabel(c.rev_ttm_quarter)}까지 4개 분기) 매출, 그 전 4개 분기 대비{" "}
-                  <span style={{ color: c.rev_ttm_yoy >= 0 ? NUM : CAUTION }}>{fmtGrowthPct(c.rev_ttm_yoy)}</span>
-                </p>
-              )}
-              {c.rev_q_yoy != null && (
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  {quarterLabel(c.rev_q_quarter)} 매출 1년 전 같은 분기 대비{" "}
-                  <span style={{ color: c.rev_q_yoy >= 0 ? NUM : CAUTION }}>{fmtGrowthPct(c.rev_q_yoy)}</span>
-                  {(c.rev_ttm_tier ?? c.rev_q_tier) && c.growth_tier && (c.rev_ttm_tier ?? c.rev_q_tier) !== c.growth_tier && (
-                    <span style={{ color: TEXT_MUTED }}> - 3년 기준({c.growth_tier})과 다름: 최근 업황 변화가 아직 연간 실적에 반영되기 전일 수 있습니다</span>
-                  )}
-                </p>
-              )}
-              {c.op_margin_q_now != null && (
-                <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY, fontVariantNumeric: "tabular-nums" }}>
-                  최근 분기 영업이익률 {(c.op_margin_q_now * 100).toFixed(1)}%
-                  {c.op_margin_q_change != null && (
-                    <span style={{ color: c.op_margin_q_status === "개선" ? GOOD : c.op_margin_q_status === "악화" ? CAUTION : TEXT_MUTED }}>
-                      {" "}(1년 전 같은 분기 대비 {c.op_margin_q_change >= 0 ? "+" : ""}{(c.op_margin_q_change * 100).toFixed(1)}%p · {c.op_margin_q_status})
-                    </span>
-                  )}
-                </p>
-              )}
-              <p className="text-[12px] mt-1" style={{ color: TEXT_SECONDARY }}>
-                {c.growth_tier
-                  ? "3년: 연차 재무제표 최근 4개 회계연도(정확히 3년 간격). 1년: 최근 4개 분기 매출 합을 그 전 4개 분기와 비교(연속 8분기가 있을 때만). 분기: 최근 분기 매출을 1년 전 같은 분기와 비교. 모두 0%/10% 절대 기준이고 합치지 않습니다."
-                  : "회계기간이 부족하거나 간격이 맞지 않아 계산할 수 없습니다."}
-              </p>
-            </div>
-
-            {/* 체제 적합도 */}
-            <div className="p-3 mt-3" style={insetCard}>
-              <p className={eyebrow + " mb-1"} style={{ color: TEXT_SECONDARY }}>시장 체제 적합도</p>
-              <div className="flex items-center gap-2">
-                <RegimeBadge fit={c.regime_fit} />
-                <span className="text-[12px]" style={{ color: TEXT_SECONDARY }}>
-                  {c.regime_fit === "growth" ? "매출/EPS 성장률 높음 — 성장장에 유리" :
-                   c.regime_fit === "dividend" ? "배당수익률 2% 이상 — 배당장에 유리" :
-                   "뚜렷한 성장·배당 특성 없음"}
-                </span>
-              </div>
-              {/* 유니버스 출처 — 종목 선택 기준이 아니라 "이 후보가 어디서 왔나"를
-                  밝히는 한 줄. 중형주(S&P 400)는 2026-09-30에 편입했다. */}
-              {c.universe_source && (
-                <p className="text-[12px] mt-2" style={{ color: TEXT_SECONDARY }}>
-                  유니버스: {c.universe_source === "sp400"
-                    ? "S&P 400 (중형주) — 2026-09-30 편입"
-                    : "S&P 500 (대형주)"}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <ThemePeerSection c={c} />
-          <InstitutionSection c={c} />
-          <Us8kSection c={c} />
-          <InsiderSection c={c} />
-
-          {/* 정성 체크 (구 투자 워크북) */}
-          <ChecklistSection c={c} />
-
-          {/* 매수 이유 메모 — 워치리스트에 추가된 종목만 */}
-          {inList && (
-            <div className="p-3" style={insetCard}>
-              <p className={eyebrow + " mb-1.5"} style={{ color: TEXT_SECONDARY }}>매수 이유 메모</p>
-              {editingNote ? (
-                <div className="flex gap-1.5">
-                  <input
-                    value={noteDraft}
-                    onChange={(e) => setNoteDraft(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") { onSaveNote(noteDraft.trim()); setEditingNote(false); } if (e.key === "Escape") setEditingNote(false); }}
-                    placeholder="담은 이유, 지켜볼 포인트…"
-                    autoFocus
-                    className="flex-1 px-2.5 py-1.5 text-[12px] outline-none"
-                    style={{ background: INPUT_BG, color: TEXT_PRIMARY, border: `1px solid ${BORDER_CTRL}` }}
-                  />
-                  <button onClick={() => { onSaveNote(noteDraft.trim()); setEditingNote(false); }}
-                    className="px-3 text-[12px] font-bold" style={{ background: ACCENT + "18", color: ACCENT, border: `1px solid ${ACCENT}33` }}>저장</button>
-                </div>
-              ) : (
-                <button onClick={() => setEditingNote(true)} className="text-[12px] text-left w-full" style={{ color: note ? TEXT_SECONDARY : TEXT_MUTED, background: "transparent", border: "none", cursor: "pointer" }}>
-                  {note || "+ 메모 추가 — 왜 담았는지 기록해두세요"}
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* 관찰 노트 - 메모(수시로 고침)와 달리 가설을 고정해 두고 4주·12주 뒤 그때와 지금을 대조 */}
-          <button onClick={() => setObserving(true)}
-            className="w-full py-2 text-[13px]"
-            style={{ background: "transparent", color: observed ? GOOD : TEXT_SECONDARY, border: `1px solid ${BORDER_CTRL}` }}>
-            {observed ? "관찰을 남겼습니다 - 관찰 노트에서 4주·12주 뒤 회고" : "✎ 관찰 남기기 (4주·12주 뒤 회고)"}
-          </button>
-          {observing && (
-            <ObservationForm kind="stock" market={c.market as "US" | "KR"} ticker={c.symbol}
-              title={c.market === "KR" ? `${c.name ?? c.symbol} (${c.symbol})` : `${c.symbol}${c.name ? ` · ${c.name}` : ""}`}
-              onClose={() => setObserving(false)} onSaved={() => setObserved(true)} />
-          )}
-
-          {/* 버튼 — 워치리스트 추가 (다음 행동 유도) */}
-          <button
-            onClick={onAdd}
-            disabled={inList}
-            className="w-full py-2.5 text-[13px] font-bold transition-opacity disabled:opacity-40"
-            style={{ background: inList ? PANEL_BG : ACCENT + "18", color: inList ? TEXT_FAINT : ACCENT, border: `1px solid ${inList ? BORDER : ACCENT + "33"}` }}>
-            {inList ? "이미 워치리스트에 추가됨" : "+ 내 워치리스트에 추가"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // ── 컬럼 헤더 (툴팁) ─────────────────────────────────────────────────────────
 type SortKey = "market_cap" | "piotroski" | "debt_ratio" | "interest_coverage" | "psr" | "per" | "revenue_cagr_3y" | "revenue_yoy";
 type SortState = { key: SortKey; dir: "asc" | "desc" } | null;
@@ -847,6 +429,7 @@ const SORT_FIRST_DIR: Record<SortKey, "asc" | "desc"> = {
   market_cap: "desc", piotroski: "desc", debt_ratio: "asc", interest_coverage: "desc",
   psr: "asc", per: "asc", revenue_cagr_3y: "desc", revenue_yoy: "desc",
 };
+
 
 function ColHeader({ label, infoKey, onInfo, sortKey, sort, onSort, className }: {
   label: string;
@@ -883,7 +466,11 @@ export default function WatchlistPage() {
   const [myList, setMyList]         = useState<WatchItem[]>([]);
   const [screened_at, setScreenedAt] = useState<string | null>(null);
   const [loading, setLoading]       = useState(true);
-  const [tab, setTab]               = useState<"candidates" | "my">("candidates");
+  const [loadError, setLoadError] = useState(false);
+  const router = useRouter();
+  const tab = usePathname() === "/my" ? "my" : "candidates";
+  const openCompany = (c: Candidate) => router.push(stockHref(c.market, c.symbol));
+  const [showColumns, setShowColumns] = useState(false);
   const [focus, setFocus]           = useState(true);    // 이번 주 볼 후보(기본) / 전체 통과 목록
   const [weekSignals, setWeekSignals] = useState<WeekSignals>(new Map());
   const [marketFilter, setMarketFilter] = useState<"ALL" | "US" | "KR">("ALL");
@@ -905,16 +492,16 @@ export default function WatchlistPage() {
   // 후보를 한 번에 다 그리면 화면이 2만 9천 픽셀까지 길어졌다(2026-11-05 사이트 둘러보기, 380종목) - 앞부분만 그리고 "더 보기"로
   const [shown, setShown] = useState(LIST_PAGE);
   const [addedSymbols, setAddedSymbols] = useState<Set<string>>(new Set());
-  const [selected, setSelected]     = useState<Candidate | null>(null);
   const [infoKey, setInfoKey]       = useState<keyof typeof INDICATOR_INFO | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    setLoading(true); setLoadError(false);
     try {
       const [cRes, mRes] = await Promise.all([
         fetch("/api/watchlist/candidates"),
         fetch("/api/watchlist/my"),
       ]);
+      if (!mRes.ok || (tab === "candidates" && !cRes.ok)) throw new Error("목록 조회 실패");
       const cData = await cRes.json();
       // API 오류면 { error } 객체가 와서 .map에서 터졌다 - 배열일 때만 쓴다(2026-10-04).
       const mJson = await mRes.json();
@@ -923,10 +510,10 @@ export default function WatchlistPage() {
       setScreenedAt(cData.screened_at ?? null);
       setMyList(mData);
       setAddedSymbols(new Set(mData.map((w) => `${w.market}:${w.symbol}`)));
-    } finally {
+    } catch { setLoadError(true); } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tab]);
 
   // 최근 주간 갱신에서 관심도가 오른(COLD→WARM/HOT 등) 종목 - 목록 배지와 "관심도 오른 종목만" 필터에 쓴다.
   // 관심도는 뉴스량 기준 보조 정보라 맨 위 배너 대신 목록 안에 둔다(2026-10-05).
@@ -947,7 +534,6 @@ export default function WatchlistPage() {
 
   // 다른 화면에서 종목 이름을 누르고 들어온 경우(/watchlist?stock=US:MU, 2026-10-20) - 후보면 상세 카드를 바로 열고,
   // 후보가 아니면 위에 안내와 외부 시세 링크를 띄운다. 처음 불러온 뒤 한 번만(메모 저장 뒤 다시 불러올 때는 무시).
-  const [linkMiss, setLinkMiss] = useState<{ market: string; symbol: string; name: string | null; mine: boolean } | null>(null);
   const linkHandled = useRef(false);
   useEffect(() => {
     if (loading || linkHandled.current) return;
@@ -955,8 +541,8 @@ export default function WatchlistPage() {
     const qs = new URLSearchParams(window.location.search);
     // 개요 "이번 주 변화"에서 넘어온 조합 보기(?preset=turnaround) · 신규만(?new=1)
     const presetParam = qs.get("preset");
-    if (presetParam && PRESETS.some((p) => p.key === presetParam)) setPreset(presetParam as PresetKey);
-    if (qs.get("new") === "1") setNewOnly(true);
+    if (presetParam && PRESETS.some((p) => p.key === presetParam)) { setPreset(presetParam as PresetKey); setFocus(false); }
+    if (qs.get("new") === "1") { setNewOnly(true); setFocus(false); }
     // 개요의 시장별 단락에서 넘어오면 그 시장만(2026-10-25 개요 한 장으로)
     const mk = qs.get("market");
     if (mk === "US" || mk === "KR") setMarketFilter(mk);
@@ -964,15 +550,8 @@ export default function WatchlistPage() {
     if (!raw || !raw.includes(":")) return;
     const [m, ...rest] = raw.split(":");
     const sym = rest.join(":");
-    const c = candidates.find((x) => x.market === m && x.symbol === sym);
-    if (c) { setSelected(c); return; }
-    const mine = myList.find((w) => w.market === m && w.symbol === sym);
-    setLinkMiss({ market: m, symbol: sym, name: mine?.name ?? null, mine: !!mine });
-    if (mine) setTab("my");
-  }, [loading, candidates, myList]);
-  const clearStockParam = () => {
-    if (window.location.search.includes("stock=")) window.history.replaceState(null, "", window.location.pathname);
-  };
+    router.replace(stockHref(m, sym));
+  }, [loading, router]);
 
   const addToWatchlist = async (c: Candidate) => {
     await fetch("/api/watchlist/my", {
@@ -1026,16 +605,6 @@ export default function WatchlistPage() {
       }),
     });
     setEditingHolding(null);
-    load();
-  };
-
-  // 상세 팝업에서의 메모 저장 (종목 클릭 → 팝업 내 메모)
-  const saveNoteFromModal = async (c: Candidate, note: string) => {
-    await fetch("/api/watchlist/my", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ market: c.market, symbol: c.symbol, name: c.name, note: note || null }),
-    });
     load();
   };
 
@@ -1254,54 +823,17 @@ export default function WatchlistPage() {
     // 모서리도 여기만 각져 있었다 - wl-page 범위 규칙(globals.css)으로 테두리 있는 상자에 기본 둥글기, 큰 카드는 아래에서 따로.
     <div className="wl-page" style={{ maxWidth: 1280, margin: "0 auto", padding: "0 0 24px", color: TEXT_PRIMARY, background: PAGE_BG, minHeight: "100vh", fontVariantNumeric: "tabular-nums" }}>
       {/* 팝업들 */}
-      {selected && (
-        <DetailModal
-          c={selected}
-          peer={peerStats[peerKey(selected)]}
-          inList={addedSymbols.has(`${selected.market}:${selected.symbol}`)}
-          note={myList.find((w) => w.market === selected.market && w.symbol === selected.symbol)?.note ?? null}
-          onAdd={() => addToWatchlist(selected)}
-          onSaveNote={(note) => saveNoteFromModal(selected, note)}
-          onClose={() => { setSelected(null); clearStockParam(); }}
-        />
-      )}
-      {linkMiss && (
-        <div style={{ background: INSET_BG, border: `1px solid ${BORDER_CTRL}`, padding: "10px 14px", margin: "8px 0", fontSize: 13, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-          <span style={{ color: TEXT_PRIMARY, fontWeight: 700 }}>{linkMiss.name || linkMiss.symbol}</span>
-          <span style={{ color: TEXT_SECONDARY }}>
-            이번 주 워치리스트 후보가 아닙니다(재무 필터 미통과 또는 대상 밖){linkMiss.mine ? " · 내 관심 목록에 있습니다" : ""}
-          </span>
-          <a href={externalQuoteUrl(linkMiss.market, linkMiss.symbol)} target="_blank" rel="noreferrer"
-            style={{ color: "#ffb020" }}>{linkMiss.market === "KR" ? "네이버 금융" : "Yahoo Finance"}에서 보기 ↗</a>
-          <button onClick={() => { setLinkMiss(null); clearStockParam(); }} style={{ marginLeft: "auto", color: TEXT_MUTED }} aria-label="닫기">✕</button>
-          <MissDetail market={linkMiss.market} symbol={linkMiss.symbol} />
-        </div>
-      )}
       {infoKey && (
         <InfoModal info={INDICATOR_INFO[infoKey]} onClose={() => setInfoKey(null)} />
       )}
 
       {/* 헤더 */}
-      <PageHeader title="워치리스트" intro="watchlist"
-        asOf={!loading && <AsOf date={screened_at} cadence="매주 월요일 아침" staleDays={8} />}
-        desc="재무 필터(재무 건전성 필터)를 통과한 종목 전부, 순위 없이. 종목을 누르면 재무·공시·내부자 매수·뉴스 관심도를 한 화면에." />
-
-      {/* 탭 */}
-      <div style={{ display: "flex", gap: 8, marginBottom: 20, borderBottom: `1px solid ${BORDER}`, paddingBottom: 12 }}>
-        {(["candidates", "my"] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} style={{
-            background: tab === t ? ACCENT + "20" : "transparent",
-            color: tab === t ? ACCENT : TEXT_MUTED,
-            border: `1px solid ${tab === t ? ACCENT + "40" : BORDER_CTRL}`,
-            padding: "6px 16px", fontSize: 13, cursor: "pointer",
-          }}>
-            {t === "candidates" ? `스크리닝 후보 (${sorted.length})` : `내 워치리스트 (${myList.length})`}
-          </button>
-        ))}
-      </div>
-
+      {tab === "candidates" ? <PageHeader title="기업 후보"
+        asOf={!loading && <AsOf date={screened_at} label="스크리닝 기준일" cadence="매주 월요일 아침" staleDays={8} />}
+        desc="재무 필터 통과 기업과 이번 주 포착 이유를 확인합니다. 종목을 선택하면 기업 상세가 열립니다." /> : null}
       {/* ── 스크리닝 후보 탭 ── */}
-      {tab === "candidates" && (
+      {loadError && <p role="alert" className="mb-3 text-sm" style={{color:CAUTION}}>목록을 불러오지 못했습니다. <button onClick={load} className="underline">다시 시도</button></p>}
+      {tab === "candidates" && !loadError && (
         <>
           {themesKnown && (
             <div style={{ marginBottom: 12 }}>
@@ -1494,7 +1026,7 @@ export default function WatchlistPage() {
             candidates.length === 0
               ? <EmptyState title="스크리닝 데이터가 없습니다" hint="매주 월요일 아침(일요일 밤 실행) 재무 필터 스크리닝 뒤 표시됩니다." />
               : searchQuery.trim()
-                ? <EmptyState title="일치하는 종목이 없습니다" hint={`재무 필터 통과 후보 ${candidates.length}종목 안에서만 찾습니다. 후보가 아닌 종목은 다른 화면의 종목 이름을 누르면 안내가 뜹니다.`} />
+                ? <EmptyState title="일치하는 종목이 없습니다" hint={`재무 필터 통과 후보 ${candidates.length}종목 안에서만 찾습니다. 후보 밖 종목은 공통 종목 검색을 사용하세요.`} />
                 : <EmptyState title="필터 조건에 맞는 종목이 없습니다" hint="조합 보기나 지표 필터를 풀어 보세요." />
           ) : (
             <>
@@ -1521,8 +1053,8 @@ export default function WatchlistPage() {
                   const key = `${c.market}:${c.symbol}`;
                   const inList = addedSymbols.has(key);
                   return (
-                    <div key={key} role="button" tabIndex={0} onClick={() => setSelected(c)}
-                      onKeyDown={(e) => { if (e.key === "Enter") setSelected(c); }}
+                    <div key={key} role="button" tabIndex={0} onClick={() => openCompany(c)}
+                      onKeyDown={(e) => { if (e.target === e.currentTarget && e.key === "Enter") openCompany(c); }}
                       style={{ background: INSET_BG, border: `1px solid ${BORDER}`, borderRadius: 10, padding: "10px 12px", cursor: "pointer" }}>
                       <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
                         <div style={{ flex: 1, minWidth: 0 }}>{renderName(c, inList)}</div>
@@ -1531,7 +1063,7 @@ export default function WatchlistPage() {
                             flexShrink: 0, background: inList ? PANEL_BG : ACCENT + "20", color: inList ? TEXT_FAINT : ACCENT,
                             border: `1px solid ${inList ? BORDER : ACCENT + "40"}`, padding: "3px 8px", fontSize: 11,
                           }}>
-                          {inList ? "추가됨" : "+ 추가"}
+                          {inList ? "지켜보는 중" : "☆ 지켜보기"}
                         </button>
                       </div>
                       <div style={{ display: "grid", gridTemplateColumns: "auto 1fr 1.3fr", gap: 10, marginTop: 8, alignItems: "start" }}>
@@ -1549,32 +1081,32 @@ export default function WatchlistPage() {
                           {renderGrowth(c)}
                         </div>
                       </div>
-                      <div style={{ marginTop: 6, fontSize: 11, color: TEXT_MUTED, display: "flex", gap: 10, flexWrap: "wrap", fontVariantNumeric: "tabular-nums" }}>
+                      <details onClick={e => e.stopPropagation()} className="mt-2 text-xs"><summary className="cursor-pointer">상세 지표</summary><div style={{ marginTop: 6, fontSize: 11, color: TEXT_MUTED, display: "flex", gap: 10, flexWrap: "wrap", fontVariantNumeric: "tabular-nums" }}>
                         <span>시총 {formatCap(c.market, c.market_cap)}</span>
                         <span>부채 <MetricOrNote value={c.debt_ratio} note={c.data_notes?.debt} format={(v) => `${v}%`} /></span>
                         <span>이자보상 <MetricOrNote value={c.interest_coverage} note={c.data_notes?.interest} format={(v) => v.toFixed(1) + "x"} /></span>
                         <RegimeBadge fit={c.regime_fit} />
-                      </div>
+                      </div></details>
                     </div>
                   );
                 })}
               </div>
             </div>
             <div className="hidden sm:block" style={{ overflowX: "auto" }}>
-              <p style={{ fontSize: 12, color: TEXT_MUTED, marginBottom: 8 }}>행 클릭 시 상세 정보 · 열 제목 클릭 시 정렬 · ⓘ 클릭 시 지표 설명</p>
+              <div className="flex justify-between items-center mb-2 text-xs"><span>종목 선택 시 기업 상세</span><button type="button" aria-expanded={showColumns} onClick={() => setShowColumns(v => !v)} className="underline">{showColumns ? "상세 지표 접기" : "상세 지표 보기"}</button></div>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                 <thead>
                   <tr style={{ borderBottom: `1px solid ${BORDER}` }}>
                     {/* 15열 -> 9열(2026-10-04): 마켓·티커·종목명·섹터를 한 칸에, 밸류 배지+PSR/PER, 성장 배지+3년/1년을
                         각각 한 칸에 합쳤다. 현재가는 상세 화면에 있다. 가로 스크롤 없이 한 화면에 들어오게. */}
                     <ColHeader label="종목" />
-                    <ColHeader label="시가총액" sortKey="market_cap" sort={sort} onSort={onSort} className="hidden sm:table-cell" />
+                    <ColHeader label="시가총액" sortKey="market_cap" sort={sort} onSort={onSort} className={showColumns ? "table-cell" : "hidden"} />
                     <ColHeader label="F-Score" infoKey="fscore" onInfo={setInfoKey} sortKey="piotroski" sort={sort} onSort={onSort} />
-                    <ColHeader label="부채비율" infoKey="debt" onInfo={setInfoKey} sortKey="debt_ratio" sort={sort} onSort={onSort} className="hidden sm:table-cell" />
-                    <ColHeader label="이자보상" infoKey="interest" onInfo={setInfoKey} sortKey="interest_coverage" sort={sort} onSort={onSort} className="hidden sm:table-cell" />
+                    <ColHeader label="부채비율" infoKey="debt" onInfo={setInfoKey} sortKey="debt_ratio" sort={sort} onSort={onSort} className={showColumns ? "table-cell" : "hidden"} />
+                    <ColHeader label="이자보상" infoKey="interest" onInfo={setInfoKey} sortKey="interest_coverage" sort={sort} onSort={onSort} className={showColumns ? "table-cell" : "hidden"} />
                     <ColHeader label="밸류 · PSR" infoKey="valuation" onInfo={setInfoKey} sortKey="psr" sort={sort} onSort={onSort} />
                     <ColHeader label="성장 · 3년" infoKey="growth" onInfo={setInfoKey} sortKey="revenue_cagr_3y" sort={sort} onSort={onSort} />
-                    <ColHeader label="체제" infoKey="regime" onInfo={setInfoKey} className="hidden sm:table-cell" />
+                    <ColHeader label="체제" infoKey="regime" onInfo={setInfoKey} className={showColumns ? "table-cell" : "hidden"} />
                     <th className="hidden sm:table-cell" style={{ padding: "8px 8px" }} />
                   </tr>
                 </thead>
@@ -1584,20 +1116,20 @@ export default function WatchlistPage() {
                     const inList = addedSymbols.has(key);
                     return (
                       <tr key={key}
-                        onClick={() => setSelected(c)}
+                        onClick={() => openCompany(c)}
                         style={{ borderBottom: `1px solid ${BORDER}`, cursor: "pointer" }}
                         onMouseEnter={(e) => (e.currentTarget.style.background = HOVER_BG)}
                         onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
                       >
                         <td style={{ padding: "8px 8px", minWidth: 120, maxWidth: 220 }}>
-                          {renderName(c, inList)}
+                          <a href={stockHref(c.market,c.symbol)} onClick={e=>e.stopPropagation()}>{renderName(c, inList)}</a>
                         </td>
-                        <td className="hidden sm:table-cell" style={{ padding: "8px 8px", color: NUM, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{formatCap(c.market, c.market_cap)}</td>
+                        <td className={showColumns ? "table-cell" : "hidden"} style={{ padding: "8px 8px", color: NUM, fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{formatCap(c.market, c.market_cap)}</td>
                         <td style={{ padding: "8px 8px" }}><PiotroskiBadge score={c.piotroski} /></td>
-                        <td className="hidden sm:table-cell" style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>
+                        <td className={showColumns ? "table-cell" : "hidden"} style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>
                           <MetricOrNote value={c.debt_ratio} note={c.data_notes?.debt} format={(v) => `${v}%`} />
                         </td>
-                        <td className="hidden sm:table-cell" style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>
+                        <td className={showColumns ? "table-cell" : "hidden"} style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>
                           <MetricOrNote value={c.interest_coverage} note={c.data_notes?.interest} format={(v) => v.toFixed(1) + "x"} />
                         </td>
                         <td style={{ padding: "8px 8px" }}>
@@ -1607,7 +1139,7 @@ export default function WatchlistPage() {
                         <td style={{ padding: "8px 8px" }}>
                           {renderGrowth(c)}
                         </td>
-                        <td className="hidden sm:table-cell" style={{ padding: "8px 8px" }}><RegimeBadge fit={c.regime_fit} /></td>
+                        <td className={showColumns ? "table-cell" : "hidden"} style={{ padding: "8px 8px" }}><RegimeBadge fit={c.regime_fit} /></td>
                         <td className="hidden sm:table-cell" style={{ padding: "8px 8px" }} onClick={(e) => e.stopPropagation()}>
                           <button
                             onClick={() => !inList && addToWatchlist(c)}
@@ -1619,7 +1151,7 @@ export default function WatchlistPage() {
                               padding: "3px 10px", fontSize: 11,
                               cursor: inList ? "default" : "pointer",
                             }}>
-                            {inList ? "추가됨" : "+ 추가"}
+                            {inList ? "지켜보는 중" : "☆ 지켜보기"}
                           </button>
                         </td>
                       </tr>
@@ -1646,10 +1178,11 @@ export default function WatchlistPage() {
         </>
       )}
 
-      {/* ── 내 워치리스트 탭 ── */}
-      {tab === "my" && (
-        myList.length === 0 ? (
-          <div style={{ color: TEXT_MUTED, textAlign: "center", padding: 60 }}>아직 담은 종목이 없습니다.</div>
+      {tab === "candidates" && <details className="mt-5 text-sm"><summary className="cursor-pointer">심층 분석</summary><div className="flex gap-4 mt-2 underline"><a href="/scorecard">필터 검증</a><a href="/investors">유명 투자자 13F</a></div></details>}
+      {/* ── 내 관심 목록 ── */}
+      {tab === "my" && !loadError && (
+        loading ? <p>불러오는 중…</p> : myList.length === 0 ? (
+          <div style={{ color: TEXT_MUTED, textAlign: "center", padding: 60 }}>아직 지켜보는 종목이 없습니다. <a href="/watchlist" className="underline">기업 후보 찾기</a></div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {myList.map((item) => (

@@ -9,7 +9,6 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import PageHeader from "@/src/components/PageHeader";
-import PageIntro from "@/src/components/PageIntro";
 import MyWatchBtn from "@/src/components/MyWatchBtn";
 import { Section } from "@/src/components/Section";
 import EmptyState from "@/src/components/EmptyState";
@@ -17,6 +16,8 @@ import { externalQuoteUrl } from "@/src/components/StockLink";
 import { ObservationForm } from "@/src/components/Observation";
 import DecisionPanel from "@/src/components/DecisionPanel";
 import { themeName } from "@/src/lib/themeNames";
+import { weekReasonsAll } from "@/src/lib/weekSignals";
+import StockTechPanel from "@/src/components/StockTechPanel";
 import { labelWithKo } from "@/src/lib/labelNames";
 import { tierLabel } from "@/src/lib/valuation";
 import { ChecklistSection, InsiderSection, InstitutionSection, NarrativeSection, ThemePeerSection, Us8kSection } from "@/src/components/stock/StockSections";
@@ -198,11 +199,23 @@ function ChartRow({ f, market }: { f: Record<string, number | string | null> | n
 
 
 function CompanyView() {
-  const stock = useSearchParams().get("stock") ?? "";
+  const stock = (useSearchParams().get("stock") ?? "").toUpperCase();
   const [d, setD] = useState<Company | null | undefined>(undefined);
   const [obsOpen, setObsOpen] = useState(false);
+  const [weekInfo, setWeekInfo] = useState<{week:string; reasons:string[]} | null>(null);
+  useEffect(() => {
+    let active = true; setWeekInfo(null);
+    fetch("/api/briefing?limit=1").then(r => r.json()).then(j => {
+      const b = j.briefings?.[0]; if (!active || !b) return;
+      const reasons = weekReasonsAll(b).get(stock) ?? [];
+      const focus = b.week_focus?.stocks?.find((x: {market:string;symbol:string}) => `${x.market}:${x.symbol}` === stock);
+      setWeekInfo({week:b.week, reasons:[...new Set<string>([...reasons,...(focus?.reasons ?? [])])]});
+    }).catch(()=>{});
+    return () => {active = false};
+  }, [stock]);
   useEffect(() => {
     if (!stock) { setD(null); return; }
+    setD(undefined); setObsOpen(false);
     let cancel = false;
     fetch(`/api/company?stock=${encodeURIComponent(stock)}`).then((r) => (r.ok ? r.json() : null))
       .then((j) => { if (!cancel) setD(j && !j.error ? j : null); }).catch(() => { if (!cancel) setD(null); });
@@ -228,19 +241,22 @@ function CompanyView() {
         <div className="flex flex-wrap gap-2 text-[12px] mt-1">
           {/* 관심 담기(2026-11-15) - 담겨 있으면 '⭐ 관심 중', 아니면 한 번 눌러 담기 */}
           <MyWatchBtn market={d.market} symbol={d.symbol} name={d.name} size="md" />
-          {cand && <Link href={`/watchlist?stock=${encodeURIComponent(`${d.market}:${d.symbol}`)}`} className="px-2 py-0.5 rounded underline" style={{ color: GOOD }}>이번 주 워치리스트 후보</Link>}
+          {cand && <Link href="/watchlist" className="px-2 py-0.5 rounded underline" style={{ color: GOOD }}>재무 필터 통과 후보</Link>}
           {d.next_earnings && <span className="px-2 py-0.5 rounded" style={{ border: "1px solid var(--border)", color: SECONDARY }}>
             실적 발표 {md(d.next_earnings.date)}{d.next_earnings.estimate ? "(예상)" : ""}</span>}
           <a href={externalQuoteUrl(d.market, d.symbol)} target="_blank" rel="noopener noreferrer" className="underline" style={{ color: MUTED }}>외부 시세 ↗</a>
-          <a href="#decide" className="px-2 py-0.5 rounded" style={{ border: "1px solid #453b1f", color: ACCENT }}>검토 기록 남기기 ↓</a>
+          <a href="#decide" className="px-2 py-0.5 rounded" style={{ border: "1px solid #453b1f", color: ACCENT }}>판단 기록 ↓</a>
         </div>
       </PageHeader>
 
       {/* 이 화면은?(2026-11-13) - 예전 한 줄 안내('리서치 실행 가이드 2단계 순서대로…')를 상자로. 배지 줄 아래에 둔다 */}
-      <PageIntro k="company" />
 
+
+      {weekInfo && weekInfo.reasons.length > 0 && <Section title="이번 주 포착 이유" sub={`브리핑 대상 ${weekInfo.week}`}>
+        <p className="text-sm">{weekInfo.reasons.join(" · ")}</p>
+      </Section>}
       {/* ① 무엇을 하는 회사인가 */}
-      <Section title={<><Step n="2-1·2-2">{null}</Step>무엇을 하는 회사인가</>} sub={d.profile?.summary_ko ? "사업 요약(yfinance 원문을 한국어로) · 소속 테마와 근거" : "사업 요약 원문(yfinance, 영문) · 소속 테마와 근거"}>
+      <Section title="무엇을 하는 회사인가" sub={d.profile?.summary_ko ? "사업 요약(yfinance 원문을 한국어로) · 소속 테마와 근거" : "사업 요약 원문(yfinance, 영문) · 소속 테마와 근거"}>
         {d.profile?.summary_ko ? (
           <>
             <p className="text-[13px] leading-relaxed" style={{ color: "var(--text-primary)" }}>{d.profile.summary_ko}</p>
@@ -287,7 +303,7 @@ function CompanyView() {
       </Section>
 
       {/* ② 숫자 확인 */}
-      <Section title={<><Step n="2-3">{null}</Step>숫자 확인</>} sub="재무 필터 · 밸류 · 성장 · 차트 · 최근 8분기 · 같은 테마·업종 동료 대비">
+      <Section title="숫자 확인" sub="재무 필터 · 밸류 · 성장 · 차트 · 최근 8분기 · 같은 테마·업종 동료 대비">
         <div className="rounded-lg px-3 pb-0.5" style={{ background: "var(--bg-inset)", border: "1px solid var(--border)" }}>
           <div className="-mt-px">
             <FactRow label="재무 필터" main={scText} color={scColor}
@@ -295,6 +311,7 @@ function CompanyView() {
           </div>
           {cand ? (
             <>
+              <FactRow label="재무 상태" main={<>시가총액 {money(cand.market_cap as number | null,d.market)} · 부채비율 {cand.debt_ratio ?? "—"}{cand.debt_ratio != null ? "%" : ""} · 이자보상 {cand.interest_coverage ?? "—"}{cand.interest_coverage != null ? "배" : ""}</>} />
               <FactRow label="밸류"
                 main={<>{tierLabel(cand.valuation_tier as string | null) || "등급 없음"}{dot}PSR {cand.psr != null ? Number(cand.psr).toFixed(2) : "-"}{dot}PER {cand.per != null ? Number(cand.per).toFixed(1) : "-"}</>}
                 detail={cand.psr_peer_median != null && cand.valuation_basis
@@ -307,14 +324,14 @@ function CompanyView() {
           ) : (
             <FactRow label="밸류·성장" main={<span style={{ color: FAINT }}>계산 안 함</span>} detail="워치리스트 후보(재무 필터 통과 등)일 때만 계산합니다" />
           )}
-          <ChartRow f={d.chart ?? null} market={d.market} />
+          <details className="py-2"><summary className="cursor-pointer text-sm">차트·기술 지표</summary><ChartRow f={d.chart ?? null} market={d.market} /><StockTechPanel market={d.market} symbol={d.symbol} /></details>
         </div>
         <div className="mt-3"><QuarterTable quarters={d.quarters} market={d.market} /></div>
         <div className="mt-3"><ThemePeerSection c={c} /></div>
       </Section>
 
       {/* ③ 최근 일 */}
-      <Section title={<><Step n="2-4">{null}</Step>최근 일</>} sub="공시 · 8-K · 내부자 매수 · 13F · 관심도">
+      <Section title="최근 일" sub="공시 · 8-K · 내부자 매수 · 13F · 관심도">
         {d.market === "KR" && (
           d.kr_disclosures.length ? (
             <div className="mb-3 space-y-0.5 text-[12.5px]">
@@ -332,13 +349,13 @@ function CompanyView() {
         <div className="space-y-2">
           {d.market === "US" && <Us8kSection c={c} />}
           <InsiderSection c={c} />
-          {d.market === "US" && <InstitutionSection c={c} />}
+          {d.market === "US" && <details><summary className="cursor-pointer text-sm">13F 기관 보유 내역</summary><InstitutionSection c={c} /></details>}
           <NarrativeSection c={c} />
         </div>
       </Section>
 
       {/* ④ 주의할 사실 */}
-      <Section title={<><Step n="2-5·2-6">{null}</Step>주의할 사실</>} sub="데이터에서 코드가 뽑은 것 - 판정이 아니라 확인해 볼 것">
+      <Section title="주의할 사실" sub="데이터에서 코드가 뽑은 것 - 판정이 아니라 확인해 볼 것">
         {d.cautions.length ? (
           <ul className="space-y-1 text-[12.5px]">
             {d.cautions.map((x, i) => (
@@ -351,27 +368,27 @@ function CompanyView() {
       </Section>
 
       {/* 검토 기록(2026-11-15) - 다 읽고 관심·보류·제외. 3개월 가상 매수 검증용 */}
-      <Section id="decide" title="검토 기록" sub="관심·보류·제외 + 내가 본 밸류·실적·차트 · 결과는 자동으로 시장 벤치마크(SPY·코스피200)와 비교">
+      <Section id="decide" title="판단 기록" sub="가상 매수·보류·제외 + 내가 본 밸류·실적·차트 · 결과는 자동으로 시장 벤치마크(SPY·코스피200)와 비교">
         <DecisionPanel market={d.market} symbol={d.symbol} name={d.name} fromTool={!!cand} />
       </Section>
 
       {/* ⑤ 내 기록 */}
-      <Section title={<><Step n="3">{null}</Step>내 기록</>} sub="메모 · 정성 체크 · 관찰 노트">
+      <Section title="내 기록" sub="메모 · 정성 체크 · 관찰 노트">
         {d.mine?.note
           ? <p className="text-[12.5px] whitespace-pre-line rounded-lg p-2.5" style={{ background: "var(--bg-inset)", color: SECONDARY }}>{d.mine.note}</p>
-          : <p className="text-[12.5px]" style={{ color: MUTED }}>{d.mine ? "메모 없음 - 워치리스트 팝업에서 적을 수 있습니다" : "내 워치리스트에 없는 종목입니다"}</p>}
-        <div className="mt-3"><ChecklistSection c={c} /></div>
+          : <p className="text-[12.5px]" style={{ color: MUTED }}>{d.mine ? "메모 없음" : "지켜보기 목록에 없는 종목입니다"}</p>}
+        <p className="mt-2 text-xs"><Link href="/my" className="underline">내 관심 목록에서 메모 편집</Link></p><details className="mt-3"><summary className="cursor-pointer text-sm">정성 체크</summary><ChecklistSection c={c} /></details>
         <div className="mt-3 text-[12.5px]">
           {d.notes.length > 0 && (
             <div className="mb-2 space-y-0.5">
               {d.notes.map((n) => (
                 <p key={n.id} style={{ color: SECONDARY }}><span style={{ color: FAINT }}>{n.created_at.slice(0, 10)}</span> {n.hypothesis}</p>
               ))}
-              <Link href="/notes" className="underline text-[12px]" style={{ color: INFO }}>관찰 노트에서 회고 보기</Link>
+              <Link href="/my?view=notes" className="underline text-[12px]" style={{ color: INFO }}>관찰 노트에서 회고 보기</Link>
             </div>
           )}
           <button onClick={() => setObsOpen(true)} className="px-3 py-1 rounded text-[12.5px]" style={{ border: "1px solid #453b1f", color: ACCENT }}>
-            + 관찰 노트에 기대 남기기</button>
+            + 관찰 가설 기록 (4·12주 회고)</button>
         </div>
         {obsOpen && (
           <ObservationForm kind="stock" market={d.market} ticker={d.symbol} title={`${d.name ?? d.symbol} 관찰 노트`}

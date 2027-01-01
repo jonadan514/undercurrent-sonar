@@ -209,7 +209,7 @@ const INFO_SOFT = "rgba(111,179,184,0.15)";
 const STAGES = [
   {
     key: "quiet",
-    name: "Hidden — 실적이 먼저",
+    name: "실적이 먼저",
     when: "발견 단계 1/3 · 시장이 아직 안 움직임",
     color: "var(--accent)",
     labels: ["Quiet Strength", "Quiet Recovery"],
@@ -217,7 +217,7 @@ const STAGES = [
   },
   {
     key: "buzz",
-    name: "Hype — 뉴스가 먼저",
+    name: "뉴스가 먼저",
     when: "발견 단계 2/3 · 관심은 붙었고 실적은 미확인",
     color: INFO,
     labels: ["Early Buzz", "Overheated Buzz"],
@@ -225,7 +225,7 @@ const STAGES = [
   },
   {
     key: "full",
-    name: "Broad — 세 축 동반",
+    name: "세 축 동반",
     when: "발견 단계 3/3 · 이미 알려진 상태",
     color: "var(--text-secondary)",
     labels: ["Full Alignment", "Full Decline"],
@@ -823,11 +823,11 @@ export default function RadarPage() {
           })}
 
           {unlabeledMoving.length > 0 && (
-            <div className="mt-10">
-              <div className="mb-1 flex items-baseline gap-2.5">
-                <h2 className="h-section">라벨 없음 — 화살표만</h2>
+            <details className="mt-5">
+              <summary className="mb-1 cursor-pointer flex items-baseline gap-2.5">
+                <span className="h-section">기타 움직인 테마</span>
                 <span className="text-[12px]" style={{ color: FAINT, fontFamily: MONO }}>{unlabeledMoving.length}개</span>
-              </div>
+              </summary>
               <p className="mb-3 max-w-[68ch] text-[12.5px]" style={{ color: MUTED }}>
                 6개 조합에 안 맞는 테마입니다. 판단은 직접 — 눌러서 소속 기업·기사를 볼 수 있습니다.
               </p>
@@ -836,7 +836,7 @@ export default function RadarPage() {
                   <ThemeCard key={s.theme_id} signal={s} market={market} compact ev={events[s.theme_id]} />
                 ))}
               </div>
-            </div>
+            </details>
           )}
 
           {quietWithEvents.length > 0 && (
@@ -869,6 +869,10 @@ export default function RadarPage() {
         </>
       )}
 
+      <details className="mt-6 rounded-lg border p-3" style={{borderColor:"var(--border)"}}>
+        <summary className="cursor-pointer font-semibold">심층 분석</summary>
+        <div className="flex gap-4 mt-2 text-sm underline"><a href="/sector">업종 상대강도</a><a href="/quarterly">분기 비교</a></div>
+      </details>
     </div>
   );
 }

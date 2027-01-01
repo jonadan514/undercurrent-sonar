@@ -55,11 +55,24 @@ function isPriceOnly(words: string[], market: string): boolean {
 }
 
 /** 제목에 회사 이름이 있나 - 구글 뉴스는 다른 회사 기사도 섞어 준다(보잉 검색에 "Trump Media Stock Plunge"). */
+// 제목에서 회사명 전체를 확인한다. 한글 조사 결합은 허용하되 유사 상장사명은 제외.
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function mentions(title: string, name: string, symbol: string, market: string): boolean {
-  if (market === "KR") return title.includes(name);
-  const first = name.split(/[\s,]+/)[0] ?? "";
-  const t = title.toLowerCase();
-  return (first.length >= 3 && t.includes(first.toLowerCase())) || new RegExp(`(^|[^A-Za-z])${symbol}([^A-Za-z]|$)`).test(title);
+  const normalized = title.normalize("NFKC");
+  const term = name.normalize("NFKC").trim();
+  if (!term) return false;
+  const escaped = escapeRegExp(term).replace(/\s+/g, "\\s+");
+  const boundary = "[\\p{L}\\p{N}]";
+  if (market === "KR") {
+    return new RegExp(`(?<!${boundary})${escaped}(?:은|는|이|가|을|를|의|에|서|에서|와|과|도|만|로|으로|까지|부터|보다|에게|측)?(?!${boundary})`, "u").test(normalized);
+  }
+  if (term.toUpperCase() !== symbol.toUpperCase() && new RegExp(`(?<!${boundary})${escaped}(?!${boundary})`, "iu").test(normalized)) return true;
+  const ticker = escapeRegExp(symbol);
+  if (!ticker) return false;
+  // 짧거나 일반 단어인 티커는 거래소/달러/괄호 표기를 요구한다.
+  return new RegExp(`(?:\\$|(?:NYSE|NASDAQ|AMEX)\\s*:\\s*|\\()${ticker}(?!${boundary})`, "u").test(normalized) ||
+    (symbol.length >= 3 && !/^(ALL|ARE|AND|FOR|NOW|THE|HAS|CAN|CAT|LOW|NEW|SEE|ONE|BIG|KEY|CEO|CFO)$/.test(symbol) &&
+      new RegExp(`(?<!${boundary})${ticker}(?!${boundary})`, "u").test(normalized));
 }
 
 const STOP = new Set(["stock", "shares", "the", "and", "for", "with", "after", "amid", "from", "says", "주가", "특징주", "속보", "단독"]);
