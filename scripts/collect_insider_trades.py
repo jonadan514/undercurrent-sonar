@@ -139,12 +139,19 @@ def collect_us(conn, tickers: list[str], since: str, save: bool) -> dict:
     s = sec.session()
     ciks = sec.ticker_ciks(s)
     have = _seen(conn, "US") if save else set()
-    stats = {"companies": 0, "no_cik": 0, "form4": 0, "buys": 0, "errors": 0}
+    stats = {"companies": 0, "no_cik": 0, "form4": 0, "buys": 0, "errors": 0,
+             "excluded_delisted": [], "unmapped_symbols": []}
     now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     for n, t in enumerate(tickers, 1):
-        cik = sec.cik_for(ciks, t)
+        cik, mapping = sec.insider_cik(ciks, t, since)
+        if mapping == "delisted":
+            stats["excluded_delisted"].append(t)
+            _log(f"  {t}: 확인된 상장 종료 - 현재 공시 수집 대상 제외")
+            continue
         if not cik:
             stats["no_cik"] += 1
+            stats["unmapped_symbols"].append(t)
+            _log(f"  {t}: SEC CIK 매핑 없음 - 확인 필요")
             continue
         try:
             sub = sec.get(s, sec.SEC_SUBMISSIONS_URL.format(cik=cik))
@@ -374,7 +381,7 @@ def main() -> int:
         raise
     finally:
         conn.close()
-    if save and args.market == "US" and len(tickers) >= 20 and stats.get("companies", 0) == 0:
+    if save and args.market == "US" and len(tickers) - len(stats.get("excluded_delisted", [])) >= 20 and stats.get("companies", 0) == 0:
         _log("회사 목록을 하나도 못 받음 - 실패로 끝낸다")
         return 1
     if save and args.market == "KR" and _kr_failed(stats):

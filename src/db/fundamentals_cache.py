@@ -180,7 +180,7 @@ def get_cached_financials(conn, ticker: str) -> dict | None:
         (ticker,),
     ).fetchall()
     status_row = conn.execute(
-        "SELECT info_payload FROM fetch_status WHERE ticker = ?",
+        "SELECT info_payload, status FROM fetch_status WHERE ticker = ?",
         (ticker,),
     ).fetchone()
 
@@ -197,10 +197,12 @@ def get_cached_financials(conn, ticker: str) -> dict | None:
         except (TypeError, ValueError):
             continue
 
-    return _reconstruct(by_statement, info_payload)
+    data = _reconstruct(by_statement, info_payload)
+    data["_fetch_status"] = status_row[1] if status_row else None
+    return data
 
 
-def get_cached_financials_bulk(conn, tickers: list[str]) -> dict[str, dict | None]:
+def get_cached_financials_bulk(conn, tickers: list[str], *, statuses: dict[str, str] | None = None) -> dict[str, dict | None]:
     """get_cached_financials()를 여러 종목에 대해 한 번에 처리한다.
 
     Turso는 execute() 호출 한 번이 곧 HTTP 왕복 한 번이라, 종목마다 개별
@@ -217,6 +219,7 @@ def get_cached_financials_bulk(conn, tickers: list[str]) -> dict[str, dict | Non
     CHUNK = 200  # IN() 절 파라미터 수를 안전한 범위로 제한
     fund_by_ticker: dict[str, dict[str, dict[str, dict]]] = {}
     info_by_ticker: dict[str, str] = {}
+    status_by_ticker: dict[str, str] = {}
 
     for i in range(0, len(tickers), CHUNK):
         chunk = tickers[i:i + CHUNK]
@@ -236,13 +239,16 @@ def get_cached_financials_bulk(conn, tickers: list[str]) -> dict[str, dict | Non
             except (TypeError, ValueError):
                 continue
 
-        for ticker, info_payload in conn.execute(
-            f"SELECT ticker, info_payload FROM fetch_status WHERE ticker IN ({placeholders})",
+        for ticker, info_payload, status in conn.execute(
+            f"SELECT ticker, info_payload, status FROM fetch_status WHERE ticker IN ({placeholders})",
             chunk,
         ).fetchall():
+            status_by_ticker[ticker] = status
             if info_payload:
                 info_by_ticker[ticker] = info_payload
 
+    if statuses is not None:
+        statuses.update(status_by_ticker)
     result: dict[str, dict | None] = {}
     for ticker in tickers:
         by_statement = fund_by_ticker.get(ticker)
@@ -251,6 +257,7 @@ def get_cached_financials_bulk(conn, tickers: list[str]) -> dict[str, dict | Non
             result[ticker] = None
         else:
             result[ticker] = _reconstruct(by_statement or {}, info_payload)
+            result[ticker]["_fetch_status"] = status_by_ticker.get(ticker)
     return result
 
 

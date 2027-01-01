@@ -442,7 +442,7 @@ def main():
 
     # 5. 캐시 적중률 확인 — 낮거나 회로차단기가 작동했으면 텔레그램 경고만
     #    보내고 job은 그대로 성공 처리한다 (SPEC §6.3, job 실패 처리 안 함)
-    attempted = run_state["live_ok"] + run_state["cache_fallback"] + run_state["no_data_at_all"]
+    attempted = run_state["live_ok"] + run_state["cache_fallback"] + run_state["no_data_at_all"] + run_state.get("source_empty", 0)
     coverage_rate = (run_state["live_ok"] + run_state["cache_fallback"]) / attempted if attempted else 1.0
     if run_state["circuit_tripped"] or coverage_rate < CACHE_HIT_RATE_THRESHOLD:
         lines = [f"⚠️ <b>U-Sonar 워치리스트 갱신 경고</b> · {datetime.utcnow().strftime('%-m/%-d')}"]
@@ -452,7 +452,7 @@ def main():
             lines.append(
                 f"데이터를 확보한 종목 비율 {coverage_rate*100:.0f}% "
                 f"(새로 받음 {run_state['live_ok']} / 지난 데이터로 대신 {run_state['cache_fallback']} / "
-                f"못 받음 {run_state['no_data_at_all']})"
+                f"수집 실패 {run_state['no_data_at_all']} / 원천 재무표 공백 {run_state.get('source_empty', 0)})"
             )
         logger.warning("캐시 적중률 낮음 또는 회로차단기 작동 — 텔레그램 경고 발송")
         send_telegram_warning("\n".join(lines))
