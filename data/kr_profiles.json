@@ -6487,5 +6487,23 @@
   "sector": "Industrials",
   "summary": "AL Robot Co., Ltd. manufactures force and torque sensors for robotics and industrial applications in South Korea and Japan. The company offe",
   "summary_long": "AL Robot Co., Ltd. manufactures force and torque sensors for robotics and industrial applications in South Korea and Japan. The company offers 6-axis force/torque sensors that measure simultaneous force and torque, joint torque sensors under the TSR-J Series for robotic joint applications across small, medium, and heavy-duty load ranges, and rotary torque sensors for measuring torque in rotating components. It also manufactures accessories, including data logging devices for real-time sensor data recording and analysis, as well as wireless communication modules for sensor communication and power supply. Additionally, the company designs custom force and torque sensors and develops custom electronics, such as signal conditioning, data acquisition systems, and integrated control systems. It also provides technical support services for its sensor products and calibration laboratory services for torque measurement. The company serves robotics, manufacturing, medical, research and education, aerospace and defense, and sports and life science applications. AL Robot Co., Ltd. was incorporated in 2017 and is based in Bucheon-si, South Korea."
+ },
+ "001750": {
+  "industry": "Capital Markets",
+  "sector": "Financial Services",
+  "summary": "Hanyang Securities Co. Ltd. operates as a financial investment company. The company was incorporated in 1956 and is based in Seoul, South Ko",
+  "summary_long": "Hanyang Securities Co. Ltd. operates as a financial investment company. The company was incorporated in 1956 and is based in Seoul, South Korea."
+ },
+ "0147B0": {
+  "industry": "Information Technology Services",
+  "sector": "Technology",
+  "summary": "Lablup, Inc. develops and provides AI infrastructure platform software internationally. The company offers Backend.AI platform, which simpli",
+  "summary_long": "Lablup, Inc. develops and provides AI infrastructure platform software internationally. The company offers Backend.AI platform, which simplifies and accelerates AI infrastructure from cloud to on-premise, automating processes from research and development to deployment and servitization. It also offers CodeOnWeb, an education platform for learning and teaching programming with user-created lecture courses and coding sandboxes; and Callosum, a multi-channel order-preserving message and data streaming transport for upper RPC layers. The company serves the Information Technology industry, specifically focusing on Artificial Intelligence, Cloud Computing, and Software Development sectors. It operates in South Korea and the United States. The company was founded in 2015 and is based in Seoul, South Korea."
+ },
+ "0053F0": {
+  "industry": "Specialty Industrial Machinery",
+  "sector": "Industrials",
+  "summary": "TNE KOREA Co., Ltd. manufactures and sells high-speed turbo technology products internationally. It provides comprehensive energy savings an",
+  "summary_long": "TNE KOREA Co., Ltd. manufactures and sells high-speed turbo technology products internationally. It provides comprehensive energy savings and new renewable energy solutions. The company offers products, such as turbo blowers, turbo compressors, turbo blowers for fuel cell power generation, and aircraft environmental control systems (ECS). Its services, including system integration and value engineering. The company was founded in 2014 and is headquartered in Cheongju-si, South Korea."
  }
 }
