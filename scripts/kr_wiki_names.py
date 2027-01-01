@@ -1,20 +1,26 @@
-"""위키의 알려진 잘못된 코드·사명 조합은 두 종목을 함께 확인해야 보정한다."""
+"""위키 표에서 코드가 밀린 행을 국내 종목 목록과 대조한다. 회사명과 업종은 함께 유지한다."""
 import json
 from pathlib import Path
 
 UNIVERSE = Path(__file__).resolve().parents[1] / "data/kr_universe.json"
+CORRECTIONS = {
+    ("111770", "에이피알"): ("영원무역", "278470"),
+    ("139480", "영원무역"): ("이마트", "111770"),
+}
 
 
-def verified_name(code, name):
-    if (code, name) != ("111770", "에이피알"):
-        return name
+def verified_code(code, name):
+    rule = CORRECTIONS.get((code, name))
+    if not rule:
+        return code
+    actual, corrected = rule
     try:
         items = json.loads(UNIVERSE.read_text(encoding="utf-8"))["items"]
         pairs = [(item["symbol"], item["name"]) for item in items
-                 if item["symbol"] in {"111770", "278470"}]
+                 if item["symbol"] in {code, corrected}]
     except (OSError, ValueError, TypeError, KeyError):
         pairs = []
-    if sorted(pairs, key=lambda pair: pair[0]) != [("111770", "영원무역"), ("278470", "에이피알")]:
-        raise ValueError("위키 111770 에이피알 오류 - 두 종목을 확인할 수 없어 검증 중단")
-    print("::warning::위키 111770 에이피알 오류 - 국내 목록으로 111770 영원무역, 278470 에이피알 확인")
-    return "영원무역"
+    if len(pairs) != 2 or (code, actual) not in pairs or (corrected, name) not in pairs:
+        raise ValueError(f"위키 {code} {name} 오류 - 두 종목을 확인할 수 없어 검증 중단")
+    print(f"::warning::위키 {code} {name} 오류 - 국내 목록으로 {code} {actual}, {corrected} {name} 확인")
+    return corrected

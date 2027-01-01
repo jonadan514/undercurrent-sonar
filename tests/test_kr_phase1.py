@@ -121,16 +121,25 @@ def test_one_failure_and_preview(db):
 def test_wiki_pair(monkeypatch, tmp_path):
     response = Mock()
     response.text = '<td><a title="APR">에이피알</a></td><td>111770</td><td>소비재</td>'
+    response.text += '<td><a title="영원무역">영원무역</a></td><td>139480</td><td>경기소비재</td>'
+    response.text += '<td><a title="이마트">이마트</a></td><td>139480</td><td>생활소비재</td>'
     monkeypatch.setattr(audit.requests, "get", Mock(return_value=response))
     monkeypatch.setattr(names, "UNIVERSE", tmp_path / "sample.json")
     with pytest.raises(ValueError):
         audit.fetch_wiki_names()
     names.UNIVERSE.write_text(json.dumps({"items": [
         {"symbol": "111770", "name": "영원무역"}, {"symbol": "278470", "name": "에이피알"}]}))
-    assert audit.fetch_wiki_names() == {"111770": "영원무역"}
-    assert gen.fetch_kospi200()[0][1] == "영원무역"
-    assert names.verified_name("111770", "다른회사") == "다른회사"
-    response.text += response.text.replace("에이피알", "다른회사")
+    with pytest.raises(ValueError):
+        audit.fetch_wiki_names()
+    expected = {"278470": "에이피알", "111770": "영원무역", "139480": "이마트"}
+    names.UNIVERSE.write_text(json.dumps({"items": [
+        {"symbol": code, "name": name} for code, name in expected.items()]}))
+    assert audit.fetch_wiki_names() == expected
+    assert gen.fetch_kospi200() == [("278470", "에이피알", "소비재"),
+                                    ("111770", "영원무역", "경기소비재"),
+                                    ("139480", "이마트", "생활소비재")]
+    assert names.verified_code("111770", "다른회사") == "111770"
+    response.text += '<td><a title="기타">다른회사</a></td><td>111770</td><td>기타</td>'
     with pytest.raises(ValueError):
         audit.fetch_wiki_names()
 

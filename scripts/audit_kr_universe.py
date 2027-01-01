@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src"))
 
-from scripts.kr_wiki_names import verified_name
+from scripts.kr_wiki_names import verified_code
 
 WIKI_URL = "https://ko.wikipedia.org/wiki/%EC%BD%94%EC%8A%A4%ED%94%BC_200"
 
@@ -65,7 +65,8 @@ def fetch_wiki_names() -> dict[str, str]:
     r.raise_for_status()
     names = {}
     for _, name, code, _sector in ROW_RE.findall(r.text):
-        name = verified_name(code, html.unescape(name).strip())
+        name = html.unescape(name).strip()
+        code = verified_code(code, name)
         if code in names and _norm(names[code]) != _norm(name):
             raise ValueError(f"위키에서 {code}에 서로 다른 회사명 발견")
         names[code] = name
