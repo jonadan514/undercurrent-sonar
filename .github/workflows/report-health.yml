@@ -1,29 +1,125 @@
-name: Report Data Health
-
-# 읽기 전용(2026-11-05) - 사이트의 데이터 상태 API(/api/data/health, 사이드바 "데이터 N개 중 …"과 같은 것)를 그대로 읽어 표로 찍는다.
-# 작업 환경에서 사이트·DB에 바로 닿지 않아 상태 점검을 Actions에서 한다. 판정 기준은 API(frontend/app/api/data/health/route.ts) 하나만 쓴다.
+name: P1 Production Verification
 on:
+  push:
+    branches: [verify/p1-production]
+    paths: [.github/workflows/report-health.yml]
   workflow_dispatch:
-
 permissions:
   contents: read
-
+concurrency:
+  group: p1-production-verification
+  cancel-in-progress: false
 jobs:
-  report:
+  insider:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
     steps:
-      - name: Read health API
+      - uses: actions/checkout@v5
+        with:
+          ref: 82342da995d2b03e54554d1e03e89361bcd835af
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install requests pandas beautifulsoup4 lxml
+      - name: Collect US insider trades from merged main
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          TURSO_DATA_URL: ${{ secrets.TURSO_DATA_URL }}
+          TURSO_DATA_TOKEN: ${{ secrets.TURSO_DATA_TOKEN }}
+        run: python scripts/collect_insider_trades.py --market US --days 14
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 82342da995d2b03e54554d1e03e89361bcd835af
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install yfinance==1.3.0 requests pandas
+      - uses: actions/cache@v4
+        with:
+          path: .kr-cache/universe.json
+          key: kr-verified-v2-p1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: kr-verified-v2-
+      - name: Fetch KR universe (pykrx)
+        id: fetch_kr
+        continue-on-error: true
         run: |
-          curl -sS --retry 3 --max-time 60 https://u-sonar.vercel.app/api/data/health -o health.json
-          python3 - <<'PY'
-          import json
-          d = json.load(open("health.json"))
-          s = d["summary"]
-          print(f"점검 {d['checked_at']}  전체 {s['total']} · 정상 {s['ok']} · 늦음 {s['late']} · 없음 {s['missing']} · 부분 {s.get('partial', 0)} · 실패 {s.get('failed', 0)}")
-          mark = {"ok": "정상", "late": "늦음", "missing": "없음", "partial": "부분 수집", "failed": "실패"}
-          for it in d["items"]:
-              print(f"  [{mark[it['status']]}] {it['group']} {it['label']:<20} 마지막 {it['last'] or '-'}  {it['age_days']}일 전 (허용 {it['ok_days']}일)")
-              if it.get("basis") or it.get("expected") is not None:
-                  print(f"    기준 {it.get('basis')} · 처리 {it.get('processed')}/{it.get('expected')} · 저장 {it.get('stored')}")
+          python -m venv /tmp/krxenv
+          /tmp/krxenv/bin/pip install -q "pandas<3.0" "pykrx==1.2.8"
+          /tmp/krxenv/bin/python scripts/fetch_kr_universe_pykrx.py --out .kr-fresh.json
+      - name: Select latest validated KR universe
+        env:
+          FETCH_RESULT: ${{ steps.fetch_kr.outcome }}
+        run: python -m scripts.select_kr_universe
+      - name: Run screening and prioritize previously insufficient symbols
+        env:
+          TURSO_DATA_URL: ${{ secrets.TURSO_DATA_URL }}
+          TURSO_DATA_TOKEN: ${{ secrets.TURSO_DATA_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REFRESH_BUDGET: "60"
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python - <<'PY'
+          import sys, runpy
+          sys.path.insert(0, "src")
+          from db.data_store import get_db
+          from collectors import watchlist_collector as c
+          db = get_db()
+          prior = {str(r[0]) for r in db.execute("SELECT symbol FROM watchlist_screening_results WHERE market='KR' AND status='insufficient'").fetchall()}
+          db.close()
+          print("Previously insufficient:", sorted(prior), flush=True)
+          original = c.select_refresh_targets
+          def prioritize(conn, items, budget):
+              target = [it for it in items if it["market"] == "KR" and it["symbol"] in prior]
+              other = [it for it in items if it not in target]
+              selected, rest = original(conn, other, max(0, budget-len(target)))
+              print("Prioritized:", [it["symbol"] for it in target], "absent from current universe:", sorted(prior-{it["symbol"] for it in target}), flush=True)
+              return target + selected, rest
+          c.select_refresh_targets = prioritize
+          sys.argv = ["scripts/run_watchlist_screen.py", "--market", "KR"]
+          runpy.run_path(sys.argv[0], run_name="__main__")
+          PY
+  report:
+    needs: [insider, screen]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 82342da995d2b03e54554d1e03e89361bcd835af
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install requests
+      - name: Check production status and alert
+        env:
+          TURSO_DATA_URL: ${{ secrets.TURSO_DATA_URL }}
+          TURSO_DATA_TOKEN: ${{ secrets.TURSO_DATA_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python - <<'PY'
+          import json, urllib.request
+          from scripts.alert_data_health import HEALTH_URL, problems, message, main, send
+          from src.db.turso_http import query
+          with urllib.request.urlopen(HEALTH_URL, timeout=60) as response:
+              health = json.load(response)
+          print("SUMMARY", health["summary"])
+          for item in health["items"]:
+              if item["key"] in ("insider_us", "screen_kr", "screen_us"):
+                  print("RESULT", json.dumps(item,ensure_ascii=False))
+          print("ALERT PREVIEW", message(problems(health)) if problems(health) else "모두 정상")
+          before = query("SELECT sent_at FROM health_alerts ORDER BY sent_at DESC LIMIT 1")
+          assert main() == 0
+          after = query("SELECT sent_at FROM health_alerts ORDER BY sent_at DESC LIMIT 1")
+          if before != after:
+              print("Telegram: real health alert sent and dedup record written")
+          else:
+              assert send("✅ <b>U-Sonar P1 운영 검증</b> — 상태 화면 수집 결과 확인용 테스트 메시지입니다.")
+              print("Telegram: explicitly labeled test alert accepted (ordinary alert was unchanged or not required)")
           PY
