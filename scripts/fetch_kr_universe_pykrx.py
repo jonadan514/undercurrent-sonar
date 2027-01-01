@@ -19,7 +19,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 # 3000억(2026-09-16 변경, 이전 5000억). 이 파일은 두 곳이 같이 쓴다:
 #   테마 매핑  - 넓을수록 좋다. 로봇·특수가스처럼 테마 순수 플레이가 중소형에 몰린
@@ -51,19 +51,64 @@ def _log(msg: str) -> None:
     print(f"[kr_universe] {msg}", flush=True)
 
 
-def _prev_business_date(base: datetime | None = None) -> str:
-    """직전 영업일. 당일을 쓰지 않는 이유: 장 마감 전에는 시세가 없어 0행이
-    돌아오고, 그것이 조회 실패와 구분되지 않는다."""
-    d = (base or datetime.now()) - timedelta(days=1)
-    while d.weekday() >= 5:
-        d -= timedelta(days=1)
-    return d.strftime("%Y%m%d")
+BACK_DAYS = 10
+KST = timezone(timedelta(hours=9))
+MIN_VALID_RATIO = 0.90
+
+
+def _candidate_dates(base: datetime | None = None):
+    """당일은 장 마감 전일 수 있다. 휴장 여부는 양 시장의 시총으로 확인한다."""
+    day = base or datetime.now(KST)
+    for _ in range(BACK_DAYS):
+        day -= timedelta(days=1)
+        while day.weekday() >= 5:
+            day -= timedelta(days=1)
+        yield day.strftime("%Y%m%d")
+
+
+def _valid_market(df, market, date):
+    import pandas as pd
+
+    if df is None or df.empty or "시가총액" not in df:
+        _log(f"{date} {market}: 빈 응답 또는 시가총액 열 누락")
+        return None
+    caps = pd.to_numeric(df["시가총액"], errors="coerce")
+    valid = (caps > 0) & (caps < float("inf"))
+    # 휴장일에도 종목 목록은 반환될 수 있다. 사용자 지정 하한과 독립적으로
+    # 일부 결측은 허용하되, 시장 전체가 소액으로만 채워진 응답은 제외한다.
+    count = int(valid.sum())
+    large = int((valid & (caps >= MIN_CAP_DEFAULT)).sum())
+    _log(f"{date} {market}: 유효 시총 {count}/{len(df)}, 3000억 이상 {large}")
+    if count < len(df) * MIN_VALID_RATIO or not large:
+        return None
+    return df.assign(시가총액=caps).loc[valid]
+
+
+def _find_snapshot(ps, requested_date):
+    dates = [requested_date] if requested_date else _candidate_dates()
+    for date in dates:
+        frames = {}
+        for market in SUFFIX:
+            try:
+                df = ps.get_market_cap_by_ticker(date, market=market)
+            except Exception as e:
+                # 통신·인증 예외는 휴장으로 간주하지 않는다.
+                _log(f"{date} {market} 조회 실패: {type(e).__name__}: {str(e)[:200]}")
+                return None
+            frame = _valid_market(df, market, date)
+            if frame is None:
+                _log(f"{date} {market} 시총 검증 실패 - 해당 날짜 제외")
+                break
+            frames[market] = frame
+        else:
+            return date, frames
+    return None
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--date", default=None, help="YYYYMMDD (비우면 직전 영업일)")
+    ap.add_argument("--date", default=None, help="YYYYMMDD (비우면 양 시장의 유효 시총이 있는 최근 거래일)")
     ap.add_argument("--min-cap", type=int, default=MIN_CAP_DEFAULT)
     args = ap.parse_args()
 
@@ -84,20 +129,15 @@ def main() -> int:
     except Exception as e:
         _log(f"로그인 시도 중 예외: {type(e).__name__}: {str(e)[:200]}")
 
-    date = args.date or _prev_business_date()
+    snapshot = _find_snapshot(ps, args.date)
+    if snapshot is None:
+        _log("양 시장의 유효한 기준일을 찾지 못함 - 기존 파일 유지")
+        return 2
+    date, frames = snapshot
     _log(f"기준일 {date} / 시총 하한 {args.min_cap:,}")
 
     items: list[dict] = []
-    for market in ("KOSPI", "KOSDAQ"):
-        try:
-            df = ps.get_market_cap_by_ticker(date, market=market)
-        except Exception as e:
-            _log(f"{market} 조회 실패: {type(e).__name__}: {str(e)[:200]}")
-            return 2
-        if df is None or len(df) == 0:
-            _log(f"{market} 0행 - 실패로 간주")
-            return 2
-
+    for market, df in frames.items():
         big = df[df["시가총액"] >= args.min_cap]
         # 시총 구간 분포도 남긴다 - 하한을 어디에 둘지는 유니버스 크기와
         # 주간 스크리닝 예산(REFRESH_BUDGET)의 트레이드오프라 실측이 필요하다.
