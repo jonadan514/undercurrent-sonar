@@ -33,14 +33,15 @@ jobs:
       # 매핑 run과 같은 유니버스·프로필을 봐야 한다. CI에서 매핑 중 새로 받은 프로필은
       # 저장소에 커밋되지 않으므로, 여기서 복원·보충하지 않으면 신규 상장 종목이
       # "사업정보 없음"으로 오판된다(2026-09-15 엠앤씨솔루션 484870 사례).
-      - name: Restore KR universe cache
+      - name: Restore KR universe candidate
         uses: actions/cache@v4
         with:
-          path: data/kr_universe.json
-          key: kr-universe-audit-${{ github.run_id }}
-          restore-keys: |
-            kr-universe-theme-
-            kr-universe-
+          path: .kr-cache/universe.json
+          key: kr-verified-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: kr-verified-v2-
+
+      - name: Select latest validated KR universe
+        run: python -m scripts.select_kr_universe
 
       - name: Fill missing KR profiles
         continue-on-error: true

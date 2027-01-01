@@ -20,7 +20,7 @@ import csv
 import json
 import sys
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 
@@ -139,7 +139,7 @@ def collect_us(conn, tickers: list[str], since: str, save: bool) -> dict:
     ciks = sec.ticker_ciks(s)
     have = _seen(conn, "US") if save else set()
     stats = {"companies": 0, "no_cik": 0, "form4": 0, "buys": 0, "errors": 0}
-    now = datetime.utcnow().isoformat()
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     for n, t in enumerate(tickers, 1):
         cik = sec.cik_for(ciks, t)
         if not cik:
@@ -182,6 +182,38 @@ def collect_us(conn, tickers: list[str], since: str, save: bool) -> dict:
 
 # ── 한국 (DART 임원ㆍ주요주주 소유상황 보고) ───────────────────────────────────
 
+def _queue_kr(conn, reports, have):
+    """조회기간이 지나도 미처리 공시는 보존한다. 완료 표식이 항상 우선한다."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS kr_insider_pending (
+        filing_id TEXT PRIMARY KEY, report TEXT NOT NULL, failures INTEGER NOT NULL DEFAULT 0
+    )""")
+    conn.execute("DELETE FROM kr_insider_pending WHERE filing_id IN "
+                 "(SELECT filing_id FROM insider_filings_seen WHERE market='KR')")
+    pending = conn.execute("SELECT filing_id, report, failures FROM kr_insider_pending "
+                           "ORDER BY failures, filing_id").fetchall()
+    ids = {row[0] for row in pending}
+    skip = have | ids
+    new = [r for r in reports if r["rcept_no"] not in skip]
+    # Turso는 execute마다 HTTP 왕복. 뷰어 호출 전 일괄 저장해 중단 시 잔여분도 남긴다.
+    for offset in range(0, len(new), 50):
+        batch = new[offset:offset + 50]
+        args = []
+        for r in batch:
+            args.extend((r["rcept_no"], json.dumps(r, ensure_ascii=False)))
+        conn.execute("INSERT OR IGNORE INTO kr_insider_pending (filing_id, report) VALUES "
+                     + ",".join(["(?, ?)"] * len(batch)), tuple(args))
+    conn.commit()
+    # 장기 실패 건이 신규 공시 처리를 매일 가로막지 않도록 뒤로 보낸다.
+    first = [json.loads(row) for _, row, failures in pending if int(failures) < 3]
+    last = [json.loads(row) for _, row, failures in pending if int(failures) >= 3]
+    return first + new + last
+
+
+def _kr_failed(stats):
+    return bool(stats.get("list_failed") or stats.get("stopped")
+                or (stats["new"] and stats["no_table"] == stats["new"]))
+
+
 def collect_kr(conn, tickers: list[str], days: int, save: bool) -> dict:
     today = date.today()
     targets_set = set(tickers)
@@ -193,17 +225,30 @@ def collect_kr(conn, tickers: list[str], days: int, save: bool) -> dict:
     # 지분공시는 2주에 1,100건 안팎 - 목록 함수가 4,000건(40쪽)에서 멈추므로 긴 기간은 14일씩 나눠 받는다
     # (2026-10-21 60일 채우기에서 4,000건에서 잘린 것을 보고 고침).
     items: list[dict] = []
+    list_failed = False
     end = today
     while end >= today - timedelta(days=days):   # >= - 기간 첫날까지(> 였을 땐 첫날 하루가 빠졌다, 10/21 리뷰)
         start = max(end - timedelta(days=13), today - timedelta(days=days))
-        items += dart.list_disclosures(start.strftime("%Y%m%d"), end.strftime("%Y%m%d"), pblntf_ty="D")
+        try:
+            items += dart.list_disclosures(start.strftime("%Y%m%d"), end.strftime("%Y%m%d"), pblntf_ty="D")
+        except dart.DartKeyError:
+            raise
+        except RuntimeError as exc:
+            if not save:
+                raise
+            _log(f"목록 조회 실패 ({type(exc).__name__}) - 확보한 공시와 대기분만 처리")
+            list_failed = True
+            break
         end = start - timedelta(days=1)
     reports = [i for i in items if KR_REPORT in i.get("report_nm", "") and "정정" not in i["report_nm"]
                and i.get("stock_code") in targets_set]
     have = _seen(conn, "KR") if save else set()
-    stats = {"reports": len(reports), "new": 0, "buys": 0, "no_table": 0}
+    reports = list({r["rcept_no"]: r for r in reports}.values())
+    stats = {"list_failed": list_failed, "reports": len(reports), "new": 0, "buys": 0, "no_table": 0}
     _log(f"지분공시 {len(items)}건 중 대상 임원·주요주주 보고 {len(reports)}건")
-    now = datetime.utcnow().isoformat()
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    if save:
+        reports = _queue_kr(conn, reports, have)
     ele_cache: dict[str, dict[str, dict]] = {}
 
     def who(i: dict) -> tuple[str, str] | None:
@@ -230,7 +275,10 @@ def collect_kr(conn, tickers: list[str], days: int, save: bool) -> dict:
         stats["new"] += 1
         rows = dart.viewer_rows(i["rcept_no"])
         time.sleep(VIEWER_SLEEP)
-        if not rows:
+        if not rows or not any("|" in row for row in rows):
+            if save:
+                conn.execute("UPDATE kr_insider_pending SET failures=failures+1 WHERE filing_id=?",
+                             (i["rcept_no"],))
             stats["no_table"] += 1
             fails += 1
             if not save or stats["no_table"] <= 8:
@@ -274,7 +322,14 @@ def collect_kr(conn, tickers: list[str], days: int, save: bool) -> dict:
                 conn.commit()
                 _log(f"  진행 {stats}")
     if save:
+        conn.execute("DELETE FROM kr_insider_pending WHERE filing_id IN "
+                     "(SELECT filing_id FROM insider_filings_seen WHERE market='KR')")
         conn.commit()
+        stats["pending"] = int(conn.execute("SELECT COUNT(*) FROM kr_insider_pending").fetchone()[0])
+        stats["read"] = stats["new"] - stats["no_table"]
+        if stats["pending"] or list_failed:
+            print(f"::warning::KR 내부자 부분 수집 - 원문 처리 {stats['read']}건 / 대기 {stats['pending']}건 "
+                  f"/ 목록 실패 {list_failed}", flush=True)
     return stats
 
 
@@ -307,8 +362,8 @@ def main() -> int:
     if save and args.market == "US" and len(tickers) >= 20 and stats.get("companies", 0) == 0:
         _log("회사 목록을 하나도 못 받음 - 실패로 끝낸다")
         return 1
-    if save and args.market == "KR" and stats["new"] >= 10 and stats["no_table"] == stats["new"]:
-        _log("웹 뷰어 원문을 하나도 못 읽음 - 실패로 끝낸다")
+    if save and args.market == "KR" and _kr_failed(stats):
+        _log("목록 조회 실패 또는 원문 수집 중단 - 미처리분은 다음 실행에서 재시도")
         return 1
     return 0
 

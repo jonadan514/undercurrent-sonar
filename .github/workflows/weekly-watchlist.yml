@@ -51,35 +51,31 @@ jobs:
         run: |
           pip install yfinance pykrx pandas requests
 
-      # 종목코드<->회사명 짝 검사. 차단하지 않는다(continue-on-error) —
-      # 위키 접속 실패나 지수 정기변경에 따른 사명 변경으로 스크리닝 전체가
-      # 멈추면 안 된다. 불일치가 있으면 잡에 노란 경고로 표시된다.
-      # KR 전종목 유니버스를 격리 venv에서 수집한다.
-      # pykrx 1.2.8은 pandas<3.0을 요구하는데 이 저장소는 pandas==3.0.2라,
-      # 같은 환경에 두면 pip이 에러 대신 pykrx를 1.0.51로 조용히 낮춘다
-      # (KRX 로그인 기능이 없는 버전 -> 모든 조회 실패). JSON으로만 주고받는다.
-      # 실패해도 스크리닝은 계속된다 - get_kr_universe()가 정적 리스트로 폴백.
-      # 직전 실행의 유니버스 파일을 복원해 둔다. KRX가 일시적으로 실패해도
-      # 정적 212종목으로 떨어지지 않고 지난주 목록(487종목)을 쓰게 하기 위함 —
-      # 안 그러면 워치리스트가 조용히 절반으로 줄어든다.
-      - name: Restore KR universe cache
+      - name: Restore KR universe candidate
         uses: actions/cache@v4
         with:
-          path: data/kr_universe.json
-          key: kr-universe-${{ github.run_id }}
-          restore-keys: kr-universe-
+          path: .kr-cache/universe.json
+          key: kr-verified-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: kr-verified-v2-
 
       # 2026-12-24부터 공공데이터포털(KRX 정보데이터시스템 로그인·회원 파기로 pykrx가 막힘). 실패하면 캐시 유니버스로 계속.
       - name: Fetch KR universe (data.go.kr)
+        id: fetch_kr
         if: inputs.fetch_universe != 'false'
         continue-on-error: true
         env:
+          MINCAP: ${{ inputs.kr_min_cap }}
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
           PYTHONUNBUFFERED: "1"
         run: |
           pip install --quiet requests
-          MINCAP="${{ inputs.kr_min_cap }}"
-          python scripts/fetch_kr_universe_datagokr.py --out data/kr_universe.json ${MINCAP:+--min-cap "$MINCAP"} || { [ -x /tmp/krxenv/bin/python ] || { python -m venv /tmp/krxenv && /tmp/krxenv/bin/pip install --quiet "pandas<3.0" "pykrx==1.2.8"; }; /tmp/krxenv/bin/python scripts/fetch_kr_universe_pykrx.py --out data/kr_universe.json ${MINCAP:+--min-cap "$MINCAP"}; }
+          python scripts/fetch_kr_universe_datagokr.py --out .kr-fresh.json ${MINCAP:+--min-cap "$MINCAP"} || { [ -x /tmp/krxenv/bin/python ] || { python -m venv /tmp/krxenv && /tmp/krxenv/bin/pip install --quiet "pandas<3.0" "pykrx==1.2.8"; }; /tmp/krxenv/bin/python scripts/fetch_kr_universe_pykrx.py --out .kr-fresh.json ${MINCAP:+--min-cap "$MINCAP"}; }
+
+      - name: Select latest validated KR universe
+        env:
+          FETCH_RESULT: ${{ steps.fetch_kr.outcome }}
+          KR_MIN_CAP: ${{ inputs.kr_min_cap }}
+        run: python -m scripts.select_kr_universe
 
       - name: Audit KR universe names
         continue-on-error: true

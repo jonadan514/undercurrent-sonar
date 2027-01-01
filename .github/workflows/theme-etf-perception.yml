@@ -19,14 +19,15 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Restore KR universe cache
+      - name: Restore KR universe candidate
         uses: actions/cache@v4
         with:
-          path: data/kr_universe.json
-          key: kr-universe-perception-${{ github.run_id }}
-          restore-keys: |
-            kr-universe-quarterly-
-            kr-universe-
+          path: .kr-cache/universe.json
+          key: kr-verified-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: kr-verified-v2-
+
+      - name: Select latest validated KR universe
+        run: python -m scripts.select_kr_universe
 
       # pykrx는 pandas<3.0이 필요해 격리 환경에서 돈다(fetch_kr_universe_pykrx.py와 같은 이유).
       - name: Fetch theme ETF holdings (isolated pykrx)
