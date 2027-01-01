@@ -1,29 +1,44 @@
 name: Report Data Health
-
-# 읽기 전용(2026-11-05) - 사이트의 데이터 상태 API(/api/data/health, 사이드바 "데이터 N개 중 …"과 같은 것)를 그대로 읽어 표로 찍는다.
-# 작업 환경에서 사이트·DB에 바로 닿지 않아 상태 점검을 Actions에서 한다. 판정 기준은 API(frontend/app/api/data/health/route.ts) 하나만 쓴다.
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   report:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Read health API
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install requests pandas
+      - name: Read-only SEC CIK and financial-cache diagnostic
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          TURSO_DATA_URL: ${{ secrets.TURSO_DATA_URL }}
+          TURSO_DATA_TOKEN: ${{ secrets.TURSO_DATA_TOKEN }}
         run: |
-          curl -sS --retry 3 --max-time 60 https://u-sonar.vercel.app/api/data/health -o health.json
-          python3 - <<'PY'
-          import json
-          d = json.load(open("health.json"))
-          s = d["summary"]
-          print(f"점검 {d['checked_at']}  전체 {s['total']} · 정상 {s['ok']} · 늦음 {s['late']} · 없음 {s['missing']} · 부분 {s.get('partial', 0)} · 실패 {s.get('failed', 0)}")
-          mark = {"ok": "정상", "late": "늦음", "missing": "없음", "partial": "부분 수집", "failed": "실패"}
-          for it in d["items"]:
-              print(f"  [{mark[it['status']]}] {it['group']} {it['label']:<20} 마지막 {it['last'] or '-'}  {it['age_days']}일 전 (허용 {it['ok_days']}일)")
-              if it.get("basis") or it.get("expected") is not None:
-                  print(f"    기준 {it.get('basis')} · 처리 {it.get('processed')}/{it.get('expected')} · 저장 {it.get('stored')}")
+          python - <<'PY'
+          from scripts.collect_insider_trades import targets, us_universe
+          from src.collectors import sec_client as sec
+          from src.db.data_store import get_db
+          db = get_db()
+          tickers = sorted(set(targets(db, "US")) | us_universe())
+          session = sec.session()
+          ciks = sec.ticker_ciks(session)
+          print("Targets:", len(tickers), "SEC map:", len(ciks))
+          missing = [t for t in tickers if not sec.cik_for(ciks, t)]
+          print("Unmapped tickers:", missing)
+          if missing:
+              raw = sec.get(session, "https://www.sec.gov/files/company_tickers_exchange.json")
+              if isinstance(raw, dict):
+                  fields = raw.get("fields", [])
+                  for row in raw.get("data", []):
+                      info = dict(zip(fields, row))
+                      if str(info.get("ticker", "")).upper().replace(".", "-") in {t.upper().replace(".", "-") for t in missing}:
+                          print("SEC exchange mapping:", info)
+          for row in db.execute("SELECT r.symbol, r.red_flags, s.status, s.last_attempt_at, s.last_success_at, (SELECT COUNT(*) FROM fundamentals_cache f WHERE f.ticker=r.symbol AND f.statement='income') AS income_periods FROM watchlist_screening_results r LEFT JOIN fetch_status s ON r.symbol=s.ticker WHERE r.market='KR' AND r.status='insufficient' ORDER BY r.symbol").fetchall():
+              print("Insufficient cache:", tuple(row))
+          db.close()
           PY
