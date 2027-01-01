@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v5
       - name: Read health API
         run: |
           curl -sS --retry 3 --max-time 60 https://u-sonar.vercel.app/api/data/health -o health.json
@@ -26,4 +27,22 @@ jobs:
               print(f"  [{mark[it['status']]}] {it['group']} {it['label']:<20} 마지막 {it['last'] or '-'}  {it['age_days']}일 전 (허용 {it['ok_days']}일)")
               if it.get("basis") or it.get("expected") is not None:
                   print(f"    기준 {it.get('basis')} · 처리 {it.get('processed')}/{it.get('expected')} · 저장 {it.get('stored')}")
+          PY
+
+      - name: Verify production health alert (send if needed)
+        env:
+          TURSO_DATA_URL: ${{ secrets.TURSO_DATA_URL }}
+          TURSO_DATA_TOKEN: ${{ secrets.TURSO_DATA_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python3 scripts/alert_data_health.py --dry-run
+          python3 scripts/alert_data_health.py
+          echo 'Second invocation: verify same-day duplicate suppression'
+          python3 scripts/alert_data_health.py
+          python3 - <<'PY'
+          from src.db.turso_http import query
+          for row in query("SELECT day, body, sent_at FROM health_alerts ORDER BY sent_at DESC LIMIT 3"):
+              print("Alert record:", row)
           PY
