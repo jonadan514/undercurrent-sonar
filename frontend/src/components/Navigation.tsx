@@ -46,12 +46,12 @@ const HELP_ITEM = { href: "/guide", label: "가이드", emoji: "📖", color: "#
 
 // 데이터 상태 요약(2026-10-21) - 정기 수집 20여 개의 마지막 저장 시각(/api/data/health). 누르면 /status.
 // 예전에는 옛 표(data_costs) 하나의 날짜를 보고 "Weekly Market Analysis 실행 권장"을 띄웠다 - 지금 화면을 움직이는 수집과 무관했다.
-type HealthSummary = { total: number; ok: number; late: number; missing: number };
+type HealthSummary = { total: number; ok: number; late: number; missing: number; partial?: number; failed?: number };
 function healthLabel(h: HealthSummary | null): { label: string; sub: string | null; color: string } {
   if (!h) return { label: "데이터 상태 확인 중", sub: null, color: "#423e33" };
-  if (h.late === 0 && h.missing === 0) return { label: `데이터 ${h.total}개 모두 정상`, sub: null, color: "#4ade80" };
-  const parts = [h.late > 0 ? `지연 ${h.late}` : null, h.missing > 0 ? `없음 ${h.missing}` : null].filter(Boolean).join(" · ");
-  return { label: `데이터 ${h.total}개 중 ${parts}`, sub: "눌러서 어떤 데이터인지 보기", color: h.late > 0 ? "#facc15" : "#f87171" };
+  if (h.ok === h.total) return { label: `데이터 ${h.total}개 모두 정상`, sub: null, color: "#4ade80" };
+  const parts = [h.late > 0 ? `지연 ${h.late}` : null, h.missing > 0 ? `없음 ${h.missing}` : null, h.partial ? `부분 ${h.partial}` : null, h.failed ? `실패 ${h.failed}` : null].filter(Boolean).join(" · ");
+  return { label: `데이터 ${h.total}개 중 ${parts}`, sub: "눌러서 어떤 데이터인지 보기", color: h.failed || h.missing ? "#f87171" : "#facc15" };
 }
 
 function SidebarInner({

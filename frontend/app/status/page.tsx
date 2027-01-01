@@ -8,12 +8,14 @@ import { Section } from "@/src/components/Section";
 // 데이터 상태 한눈에 보기(2026-10-21) - 정기 수집마다 마지막 저장 시각과 허용 기간. 사이드바 아래 칸을 누르면 온다.
 // 각 표의 마지막 저장 시각으로 본다(GitHub 실행 기록 아님) - 실행은 됐는데 저장이 안 된 것도 지연으로 보인다.
 type Item = { key: string; label: string; group: "매일" | "매주" | "분기"; cadence: string; ok_days: number; note: string | null;
-  last: string | null; age_days: number | null; status: "ok" | "late" | "missing" };
-type Health = { checked_at: string; summary: { total: number; ok: number; late: number; missing: number }; items: Item[] };
+  last: string | null; age_days: number | null; status: "ok" | "late" | "missing" | "partial" | "failed"; basis?: string | null; expected?: number | null; processed?: number | null; stored?: number | null; detail?: { basis_stale?: boolean; error?: string; errors?: number; no_cik?: number; source?: string; pending?: number; insufficient?: number; no_financials?: number; price_missing?: number; missing_symbols?: string[]; price_missing_symbols?: string[]; reports?: number; buys?: number; list_failed?: boolean; reasons?: {symbol: string; name?: string; reasons: string[]}[] } };
+type Health = { checked_at: string; summary: { total: number; ok: number; late: number; missing: number; partial?: number; failed?: number }; items: Item[] };
 
 const STATUS = {
   ok: { label: "정상", color: "#4ade80" },
   late: { label: "지연", color: "#facc15" },
+  partial: { label: "부분 수집", color: "#facc15" },
+  failed: { label: "실패", color: "#f87171" },
   missing: { label: "없음", color: "#f87171" },
 } as const;
 
@@ -42,16 +44,16 @@ export default function StatusPage() {
   return (
     <div className="space-y-2">
       <PageHeader title="데이터 상태" intro="status"
-        asOf={<InfoTooltip content="정기 수집마다 표에 마지막으로 저장된 시각입니다. 허용 기간보다 오래되면 '지연' - GitHub 예약 실행은 몇 시간씩 늦게 시작되기도 해서 여유를 두었습니다. 표가 아직 없거나 비어 있으면 '없음'." />}
+        asOf={<InfoTooltip content="저장 시각과 수집 실행 이력을 함께 확인합니다. 워치리스트와 내부자 매수는 처리 건수, 기준일 및 미처리·부족 사유도 표시합니다. 이력이 없는 항목은 확인할 수 없음으로 표시됩니다." />}
         desc={err ? "불러오지 못했습니다." : !h ? "확인 중…" :
-          `${kst(h.checked_at)} 확인 · ${h.summary.total}개 중 정상 ${h.summary.ok}${h.summary.late ? ` · 지연 ${h.summary.late}` : ""}${h.summary.missing ? ` · 없음 ${h.summary.missing}` : ""} · 시각은 한국 시간`} />
+          `${kst(h.checked_at)} 확인 · ${h.summary.total}개 중 정상 ${h.summary.ok}${h.summary.late ? ` · 지연 ${h.summary.late}` : ""}${h.summary.missing ? ` · 없음 ${h.summary.missing}` : ""}${h.summary.partial ? ` · 부분 ${h.summary.partial}` : ""}${h.summary.failed ? ` · 실패 ${h.summary.failed}` : ""} · 시각은 한국 시간`} />
 
       {h && (["매일", "매주", "분기"] as const).map((g) => {
         const rows = h.items.filter((x) => x.group === g);
         if (rows.length === 0) return null;
         return (
           <Section key={g} title={`${g} 갱신`} count={rows.length}
-            sub={(() => { const bad = rows.filter((x) => x.status !== "ok").length; return bad ? `지연·없음 ${bad}` : "모두 정상"; })()}>
+            sub={(() => { const bad = rows.filter((x) => x.status !== "ok").length; return bad ? `확인 필요 ${bad}` : "모두 정상"; })()}>
             <div className="space-y-1">
               {rows.map((x) => {
                 const st = STATUS[x.status];
@@ -63,9 +65,23 @@ export default function StatusPage() {
                     <span className="text-[12px] min-w-[6rem]" style={{ color: "var(--text-muted)" }}>{x.cadence}</span>
                     <span className="text-[12px]" style={{ color: "var(--text-secondary)" }}>{kst(x.last)}</span>
                     <span className="text-[12px]" style={{ color: st.color }}>{x.status === "missing" ? "없음" : `${ago(x.age_days)} · ${st.label}`}</span>
+                    {x.basis && <span className="text-[12px]">기준 {x.basis}{x.detail?.basis_stale ? " (7일 초과)" : ""}</span>}
+                    {x.detail?.source && <span className="text-[12px]">출처 {x.detail.source}</span>}
+                    {x.expected != null && <span className="text-[12px]">처리 {x.processed ?? "-"} / {x.expected}</span>}
+                    {x.stored != null && <span className="text-[12px]">저장 {x.stored}</span>}
+                    {x.detail?.error && <span className="text-[12px]">오류 {x.detail.error}</span>}
+                    {x.detail?.errors != null && <span className="text-[12px]">오류 {x.detail.errors}건 · CIK 없음 {x.detail.no_cik ?? 0}건</span>}
+                    {x.detail?.pending != null && <span className="text-[12px]">미처리 {x.detail.pending}건</span>}
+                    {x.detail?.insufficient != null && <span className="text-[12px]">재무 부족 {x.detail.insufficient} · 미수집 {x.detail.no_financials ?? 0} · 시세 누락 {x.detail.price_missing ?? 0}</span>}
                     <span className="text-[11px] sm:ml-auto" style={{ color: "var(--text-faint)" }}>
                       허용 {x.ok_days}일{x.note ? ` · ${x.note}` : ""}
                     </span>
+                    {!!x.detail?.missing_symbols?.length && <details className="basis-full text-[12px]"><summary>미수집 종목</summary>{x.detail.missing_symbols.join(", ")}</details>}
+                    {!!x.detail?.price_missing_symbols?.length && <details className="basis-full text-[12px]"><summary>시세 누락 종목</summary>{x.detail.price_missing_symbols.join(", ")}</details>}
+                    {!!x.detail?.reasons?.length && <details className="basis-full text-[12px]">
+                      <summary className="cursor-pointer">재무 데이터 부족 종목 및 사유</summary>
+                      {x.detail.reasons.map(r => <p key={r.symbol}>{r.name || r.symbol} ({r.symbol}) · {r.reasons.join(", ")}</p>)}
+                    </details>}
                   </div>
                 );
               })}
@@ -75,7 +91,7 @@ export default function StatusPage() {
       })}
 
       <p className="text-[12px] px-1" style={{ color: "var(--text-faint)" }}>
-        지연이 보이면 그 칸의 화면 숫자가 오래된 것입니다. 정기 실행이 실패하면 텔레그램 알림도 갑니다. 공시·내부자·8-K는 새 공시가 없는 날엔 시각이 바뀌지 않아 허용 기간을 길게 두었습니다.
+        지연은 기준일 또는 갱신 시각이 오래된 경우입니다. 부분 수집과 실패는 처리·저장 건수 및 누락 사유를 확인하세요. 내부자 매수는 신규 공시가 없는 정상 실행도 기록합니다.
       </p>
     </div>
   );

@@ -20,8 +20,10 @@ jobs:
           import json
           d = json.load(open("health.json"))
           s = d["summary"]
-          print(f"점검 {d['checked_at']}  전체 {s['total']} · 정상 {s['ok']} · 늦음 {s['late']} · 없음 {s['missing']}")
-          mark = {"ok": "정상", "late": "늦음", "missing": "없음"}
+          print(f"점검 {d['checked_at']}  전체 {s['total']} · 정상 {s['ok']} · 늦음 {s['late']} · 없음 {s['missing']} · 부분 {s.get('partial', 0)} · 실패 {s.get('failed', 0)}")
+          mark = {"ok": "정상", "late": "늦음", "missing": "없음", "partial": "부분 수집", "failed": "실패"}
           for it in d["items"]:
               print(f"  [{mark[it['status']]}] {it['group']} {it['label']:<20} 마지막 {it['last'] or '-'}  {it['age_days']}일 전 (허용 {it['ok_days']}일)")
+              if it.get("basis") or it.get("expected") is not None:
+                  print(f"    기준 {it.get('basis')} · 처리 {it.get('processed')}/{it.get('expected')} · 저장 {it.get('stored')}")
           PY

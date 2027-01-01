@@ -32,6 +32,7 @@ from collectors import dart_client as dart
 from src.collectors import sec_client as sec
 from src.collectors.insider_trades import clean_role, is_open_market_buy, parse_form4, parse_kr_ownership, raw_xml_name
 from src.db.data_store import get_db
+from src.db.collection_health import record, insider_health
 
 KR_UNIVERSE = ROOT / "data" / "kr_universe.json"
 US_LISTS = (ROOT / "data" / "sp500_list.csv", ROOT / "data" / "sp400_list.csv")
@@ -146,7 +147,9 @@ def collect_us(conn, tickers: list[str], since: str, save: bool) -> dict:
             stats["no_cik"] += 1
             continue
         try:
-            sub = sec.get(s, sec.SEC_SUBMISSIONS_URL.format(cik=cik)) or {}
+            sub = sec.get(s, sec.SEC_SUBMISSIONS_URL.format(cik=cik))
+            if not isinstance(sub, dict) or not isinstance(sub.get("filings"), dict):
+                raise ValueError("빈 SEC 공시 목록 응답")
         except Exception as e:  # noqa: BLE001 - 한 회사 실패로 전체를 멈추지 않는다
             stats["errors"] += 1
             _log(f"  {t}: 공시 목록 실패 {type(e).__name__}")
@@ -158,7 +161,9 @@ def collect_us(conn, tickers: list[str], since: str, save: bool) -> dict:
             stats["form4"] += 1
             try:
                 xml = sec.get(s, sec.doc_url(cik, acc, doc), as_json=False)
-                buys = parse_form4(xml) if xml else []
+                if not xml:
+                    raise ValueError("빈 Form 4 원문")
+                buys = parse_form4(xml)
             except Exception as e:  # noqa: BLE001
                 stats["errors"] += 1
                 _log(f"  {t} {acc}: 원문 실패 {type(e).__name__}: {str(e)[:80]}")
@@ -353,12 +358,22 @@ def main() -> int:
         # 한국은 collect_kr 안에서 이미 유니버스(시총 3000억+)를 더한다.
         tickers = sorted(set(tickers) | us_universe())
     _log(f"{args.market} 대상 {len(tickers)}종목, {since} 이후 공시")
-    if args.market == "US":
-        stats = collect_us(conn, tickers, since, save)
-    else:
-        stats = collect_kr(conn, tickers, args.days, save)
-    _log(f"완료 {stats}")
-    conn.close()
+    try:
+        if args.market == "US":
+            stats = collect_us(conn, tickers, since, save)
+        else:
+            stats = collect_kr(conn, tickers, args.days, save)
+        _log(f"완료 {stats}")
+        if save:
+            record(conn, "insider_" + args.market.lower(),
+                   **insider_health(stats, args.market, since, len(tickers)))
+    except Exception as exc:
+        if save:
+            record(conn, "insider_" + args.market.lower(), "failed",
+                   basis=since, detail={"error": type(exc).__name__})
+        raise
+    finally:
+        conn.close()
     if save and args.market == "US" and len(tickers) >= 20 and stats.get("companies", 0) == 0:
         _log("회사 목록을 하나도 못 받음 - 실패로 끝낸다")
         return 1

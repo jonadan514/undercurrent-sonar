@@ -337,6 +337,12 @@ def _kr_universe_from_file() -> list[dict]:
     logger.info("KR 유니버스(pykrx 파일): %d 종목 (기준일 %s, 시총 하한 %s, pykrx %s)",
                 len(items), payload.get("base_date"), payload.get("min_cap"),
                 payload.get("pykrx_version"))
+    for item in items:
+        item["universe_basis"] = payload.get("base_date")
+        item["universe_verified_exchange"] = (
+            item.get("exchange") in {"KOSPI", "KOSDAQ"}
+            and bool(payload.get("base_date"))
+            and item.get("yf_symbol") == item["symbol"] + (".KS" if item["exchange"] == "KOSPI" else ".KQ"))
     return items
 
 
@@ -559,6 +565,8 @@ def _fetch_and_cache(conn, item: dict, run_state: dict) -> dict | None:
     # 재무제표는 오지만 시총·섹터가 비어 옴)이면 코스닥(.KQ)으로 재시도
     needs_kq_retry = (
         item["market"] == "KR"
+        and not item.get("universe_verified_exchange")
+        and reason != "rate_limited"
         and item["yf_symbol"].endswith(".KS")
         and (data is None or not data["info"].get("marketCap"))
     )
@@ -652,7 +660,18 @@ def collect_universe(markets: list[str] = ("US", "KR"), refresh_budget: int | No
     logger.info("시가총액용 가격 배치 조회: %d/%d 종목 성공", len(price_lookup), len(items))
 
     result = []
+    run_state["markets"] = {
+        m: {"requested": 0, "excluded": 0, "no_financials": 0, "price_missing": 0, "missing_symbols": [], "price_missing_symbols": []}
+        for m in markets
+    }
     for i, item in enumerate(items):
+        counts = run_state["markets"][item["market"]]
+        counts["requested"] += 1
+        if not price_lookup.get(item["yf_symbol"]):
+            counts["price_missing"] += 1
+            counts["price_missing_symbols"].append(item["symbol"])
+        if item.get("universe_basis"):
+            counts["basis"] = item["universe_basis"]
         if i % 50 == 0:
             logger.info("진행: %d / %d", i, len(items))
 
@@ -660,10 +679,13 @@ def collect_universe(markets: list[str] = ("US", "KR"), refresh_budget: int | No
         data = _fetch_and_cache(conn, item, run_state) if use_live else cache_lookup.get(item["symbol"])
 
         if data is None:
+            counts["no_financials"] += 1
+            counts["missing_symbols"].append(item["symbol"])
             continue
 
         # 한국 상장 중국기업 제외
         if item["market"] == "KR" and is_chinese_kr_listing(data["info"]):
+            counts["excluded"] += 1
             logger.debug("한국상장중국기업 제외: %s", item["symbol"])
             continue
 
@@ -681,6 +703,7 @@ def collect_universe(markets: list[str] = ("US", "KR"), refresh_budget: int | No
 
         if item["market"] == "US":
             if cap < US_MIN_CAP:
+                counts["excluded"] += 1
                 continue
             item["market_cap"] = cap
         elif "market_cap" not in item:

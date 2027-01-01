@@ -81,6 +81,9 @@ def main():
     if (datetime.now(KST).date() - datetime.strptime(date, "%Y%m%d").date()).days > 7:
         print("::warning::기준일 7일 초과 " + message)
     print(message)
+    if os.getenv("GITHUB_ENV"):
+        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+            print(f"KR_UNIVERSE_SELECTED_SOURCE={source}", file=env)
     if os.getenv("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
             print(message, file=summary)
