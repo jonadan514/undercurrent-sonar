@@ -41,7 +41,7 @@ def focus_themes(rows: list[dict], names: dict[str, str]) -> list[dict]:
 
 
 def week_reasons(b: dict, cands: list[dict]) -> dict[str, list[str]]:
-    """'시장:종목' -> 이번 주 이유. 워치리스트 화면 reasonsFor·weekSignalsFrom과 같은 규칙."""
+    """'시장:종목' -> 이번 주 이유. 주간 후보 스냅샷의 단일 선정 규칙."""
     out: dict[str, list[str]] = {}
 
     def add(m, s, why):
@@ -54,7 +54,7 @@ def week_reasons(b: dict, cands: list[dict]) -> dict[str, list[str]]:
         if c.get("valuation_tier") == "싼 편" and c.get("growth_tier") == "성장":
             add(c["market"], c["symbol"], "밸류 LOW·성장")   # 워치리스트 칩과 같은 이름
     for x in b.get("sentiment_heating") or []:
-        if str(x.get("path", "")).endswith("HOT"):
+        if x.get("sentiment") == "HOT" or (not x.get("sentiment") and str(x.get("path", "")).endswith(("HOT", "높음"))):
             add(x.get("market"), x.get("symbol"), "관심도 HOT 진입")
     ins = b.get("insider_week") or {}
     for g in (ins.get("items") or []) + (ins.get("discovery") or []):
@@ -74,26 +74,36 @@ def week_reasons(b: dict, cands: list[dict]) -> dict[str, list[str]]:
     return {k: v for k, v in out.items() if v}
 
 
-def focus_stocks(b: dict, cands: list[dict], members: dict[tuple[str, str], set[str]], themes: list[dict],
-                 names: dict[str, str]) -> tuple[list[dict], dict[str, int]]:
-    """재무 통과 후보 중 테마 소속 + 이번 주 이유. 반환 (시장마다 STOCKS_PER_MARKET개, 시장별 전체 수)."""
+def focus_stock_snapshot(b: dict, cands: list[dict], members: dict[tuple[str, str], set[str]], themes: list[dict],
+                 names: dict[str, str]) -> tuple[list[dict], dict[str, int], list[dict]]:
+    """재무 통과 후보 중 테마 소속 + 이번 주 이유. 반환 (시장마다 STOCKS_PER_MARKET개, 시장별 전체 수, 전체 후보)."""
     reasons = week_reasons(b, cands)
     focus_keys = {(t["market"], t["theme_id"]) for t in themes}
     theme_of: dict[str, list[str]] = {}
     for (mk, tid), syms in members.items():
         for s in syms:
             theme_of.setdefault(f"{mk}:{s}", []).append(tid)
-    out, total = [], {}
+    out, total, all_stocks = [], {}, []
+    seen = set()
     for mk in ("US", "KR"):
         rows = []
         for c in cands:
             k = f"{c['market']}:{c['symbol']}"
-            if c["market"] != mk or not theme_of.get(k) or not reasons.get(k):
+            if c["market"] != mk or k in seen or not theme_of.get(k) or not reasons.get(k):
                 continue
+            seen.add(k)
             tids = sorted(theme_of[k], key=lambda t: ((mk, t) not in focus_keys, names.get(t, t)))
             rows.append({"market": mk, "symbol": c["symbol"], "name": c.get("name"), "reasons": reasons[k],
                          "theme_id": tids[0], "theme": names.get(tids[0], tids[0]), "in_focus": (mk, tids[0]) in focus_keys})
         rows.sort(key=lambda x: (not x["in_focus"], x.get("name") or x["symbol"]))
         total[mk] = len(rows)
         out += rows[:STOCKS_PER_MARKET]
-    return out, total
+        all_stocks += rows
+    return out, total, all_stocks
+
+
+def focus_stocks(b: dict, cands: list[dict], members: dict[tuple[str, str], set[str]], themes: list[dict],
+                 names: dict[str, str]) -> tuple[list[dict], dict[str, int]]:
+    """기존 미리보기 호출 호환."""
+    preview, total, _ = focus_stock_snapshot(b, cands, members, themes, names)
+    return preview, total

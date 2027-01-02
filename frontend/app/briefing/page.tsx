@@ -339,7 +339,8 @@ function MineSection({ my, past }: { my: NonNullable<Briefing["my_stocks_week"]>
 // 산업 흐름(라벨 테마)과 매수 후보 찾기(테마 소속 재무 통과 후보 + 이번 주 이유)를 맨 위 한 칸에. 점수·순위 없음 - 이유를 그대로.
 const AX: Record<string, string> = { up2: "↑↑", up1: "↑", flat: "→", down: "↓", na: "–" };
 function WeekFocus({ f, past }: { f: NonNullable<Briefing["week_focus"]>; past: boolean }) {
-  const more = Object.values(f.stock_total ?? {}).reduce((a, b) => a + b, 0) - f.stocks.length;
+  const focusTotal = Object.values(f.stock_total ?? {}).reduce((a, b) => a + b, 0);
+  const more = focusTotal - f.stocks.length;
   return (
     <Section className={SCROLL_M} id="focus" title="🎯 이번 주 볼 것"
       sub="흐름이 보이는 테마와, 그 테마에서 재무가 받쳐 주는 후보 - 추천이 아니라 먼저 들여다볼 곳">
@@ -362,9 +363,10 @@ function WeekFocus({ f, past }: { f: NonNullable<Briefing["week_focus"]>; past: 
           ))}
         </div>
       )}
+      {f.stocks.length === 0 && <Note>이번 주 볼 후보 없음</Note>}
       {f.stocks.length > 0 && (
         <div className="mt-3 space-y-1.5">
-          <p className="h-sub" style={{ color: "var(--text-secondary)" }}>후보 - 테마 소속 · 재무 필터 통과 · 이번 주 생긴 이유</p>
+          <p className="h-sub" style={{ color: "var(--text-secondary)" }}>후보 {focusTotal}곳 - 테마 소속 · 재무 필터 통과 · 이번 주 생긴 이유</p>
           {f.stocks.map((x) => (
             <div key={`${x.market}:${x.symbol}`} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-3 py-2"
               style={{ background: "var(--bg-inset)", border: "1px solid var(--border)" }}>
@@ -374,9 +376,9 @@ function WeekFocus({ f, past }: { f: NonNullable<Briefing["week_focus"]>; past: 
               <span className="ml-auto flex items-center gap-1.5"><MyWatchBtn market={x.market} symbol={x.symbol} name={x.name} /><NoteBtn s={x} past={past} /></span>
             </div>
           ))}
-          {more > 0 && (
+          {more > 0 && (past ? <Note>외 후보 {more}곳 (과거 브리핑)</Note> :
             <a href="/watchlist" className="inline-block text-[12.5px] hover:underline" style={{ color: "var(--accent)" }}>
-              외 후보 {more}곳 → 워치리스트 &apos;이번 주 볼 후보&apos;
+              외 후보 {more}곳 → 기업 후보 &apos;이번 주 볼 후보&apos;
             </a>
           )}
         </div>
@@ -670,7 +672,7 @@ function BriefingView({ b, picker, past, macroHist }: { b: Briefing; picker: Rea
   const has = {
     // 지금 주는 늘(관심 종목 목록을 그 자리에서 읽는다), 지난 주는 그 주에 담긴 것이 있을 때만
     mine: !past || (b.my_stocks_week?.count ?? 0) > 0 || (b.my_stocks_week?.quiet?.length ?? 0) > 0,
-    focus: !!b.week_focus && (b.week_focus.themes.length > 0 || b.week_focus.stocks.length > 0),
+    focus: !!b.week_focus,
     comment: !!b.gpt_comment,
     labels: !!b.theme_labels && (b.theme_labels.new_labels.length > 0 || b.theme_labels.dropped_labels.length > 0),
     earnings: (b.earnings_week?.total ?? 0) > 0,
@@ -895,13 +897,14 @@ function BriefingView({ b, picker, past, macroHist }: { b: Briefing; picker: Rea
             {has.sentiment && (
               <Section className={SCROLL_M} id="sentiment" title="관심도 상승" count={b.sentiment_heating.length}>
                 <div className="flex flex-wrap gap-1.5">
-                  {b.sentiment_heating.map((s) => (
+                  {b.sentiment_heating.slice(0, 10).map((s) => (
                     <span key={`${s.market}:${s.symbol}`} className="text-[12px] px-2 py-1 rounded-lg"
                       style={{ background: "#f8717112", border: "1px solid #f8717133" }}>
                       <StockLabel s={s} /> <span style={{ color: "#f87171" }}>{s.path}</span>
                     </span>
                   ))}
                 </div>
+                {b.sentiment_heating.length > 10 && <Note>전체 {b.sentiment_heating.length}종목 중 10종목 표시</Note>}
               </Section>
             )}
           </BriefGroup>

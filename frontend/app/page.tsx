@@ -190,7 +190,8 @@ function WeekGlance({ brief, due }: { brief: WeekBrief | null; due: number | nul
       {href && <a href={href} className="shrink-0 self-start text-[12px] hover:underline" style={{ color: "var(--text-muted)" }}>보기 →</a>}
     </div>
   );
-  const more = f ? Object.values(f.stock_total ?? {}).reduce((a, b) => a + b, 0) - f.stocks.length : 0;
+  const focusTotal = f ? Object.values(f.stock_total ?? {}).reduce((a, b) => a + b, 0) : null;
+  const more = focusTotal == null ? 0 : focusTotal - (f?.stocks.length ?? 0);
   return (
     <Section title="이번 주 한눈에" sub={`대상 주간 ${brief.week}${brief.generated_at || brief.created_at ? " · 생성 " + (brief.generated_at || brief.created_at) : ""}`}>
       {row("🌐", "시장", (["US", "KR"] as Mkt[]).map((m, i) => (
@@ -209,7 +210,7 @@ function WeekGlance({ brief, due }: { brief: WeekBrief | null; due: number | nul
             </a>
           </span>
         )), f ? "/radar" : undefined)}
-      {f && f.stocks.length > 0 && row("⭐", "볼 후보", <>
+      {row("⭐", focusTotal == null ? "볼 후보" : "볼 후보 (" + focusTotal + ")", !f ? "주간 후보 확인 불가" : f.stocks.length === 0 ? "이번 주 볼 후보 없음" : <>
         {f.stocks.map((x, i) => (
           <span key={`${x.market}:${x.symbol}`}>{i > 0 && <span style={{ color: "var(--text-faint)" }}> · </span>}
             <StockLink market={x.market} symbol={x.symbol} className="font-semibold" style={{ color: "var(--text-primary)" }}>{nameOf(x)}</StockLink>
