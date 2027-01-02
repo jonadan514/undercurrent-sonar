@@ -208,8 +208,7 @@ function CompanyView() {
     fetch("/api/briefing?limit=1").then(r => r.json()).then(j => {
       const b = j.briefings?.[0]; if (!active || !b) return;
       const reasons = weekReasonsAll(b).get(stock) ?? [];
-      const focus = b.week_focus?.stocks?.find((x: {market:string;symbol:string}) => `${x.market}:${x.symbol}` === stock);
-      setWeekInfo({week:b.week, reasons:[...new Set<string>([...reasons,...(focus?.reasons ?? [])])]});
+      setWeekInfo({week:b.week, reasons});
     }).catch(()=>{});
     return () => {active = false};
   }, [stock]);

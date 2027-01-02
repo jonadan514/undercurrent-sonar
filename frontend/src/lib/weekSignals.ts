@@ -28,7 +28,60 @@ export function weekReasonsAll(b: Record<string, unknown> | null): WeekSignals {
   if (!b) return out;
   const add = (k: string, why: string) => { const cur = out.get(k) ?? []; if (!cur.includes(why)) out.set(k, [why, ...cur]); };
   for (const k of ((b.watchlist ?? {}) as { added_keys?: string[] }).added_keys ?? []) add(k, "신규 통과");
-  for (const x of (b.sentiment_heating ?? []) as { market?: string; symbol?: string; path?: string }[])
-    if (x.market && x.symbol && String(x.path ?? "").endsWith("HOT")) add(`${x.market}:${x.symbol}`, "관심도 HOT 진입");
+  for (const x of (b.sentiment_heating ?? []) as { market?: string; symbol?: string; path?: string; sentiment?: string }[])
+    if (x.market && x.symbol && (x.sentiment === "HOT" || (!x.sentiment && /(?:HOT|높음)$/.test(String(x.path ?? ""))))) add(`${x.market}:${x.symbol}`, "관심도 HOT 진입");
+  const snapshot = readWeekFocus(b);
+  for (const row of snapshot.rows) out.set(focusKey(row), row.reasons);
   return out;
+}
+
+// 주간 브리핑의 저장된 후보만 사용한다. 실시간 스크리닝/관심도는 선정 기준이 아니다.
+export type FocusMarket = "US" | "KR";
+export type FocusStock = {
+  market: FocusMarket; symbol: string; name: string | null;
+  reasons: string[]; theme_id: string; theme: string; in_focus: boolean;
+};
+export type WeekFocusSnapshot = {
+  week: string | null;
+  status: "complete" | "legacy" | "unavailable";
+  rows: FocusStock[];
+  total: Record<FocusMarket, number> | null;
+};
+export const focusKey = (x: { market: string; symbol: string }) => `${x.market}:${x.symbol}`;
+
+export function readWeekFocus(b: Record<string, unknown> | null): WeekFocusSnapshot {
+  const week = typeof b?.week === "string" ? b.week : null;
+  const unavailable: WeekFocusSnapshot = { week, status: "unavailable", rows: [], total: null };
+  const f = b?.week_focus as { stocks?: unknown; all_stocks?: unknown; stock_total?: Record<string, unknown> } | null;
+  if (!f || !Array.isArray(f.stocks)) return unavailable;
+  const valid = (x: unknown): x is FocusStock => {
+    if (!x || typeof x !== "object") return false;
+    const r = x as FocusStock;
+    return (r.market === "US" || r.market === "KR") && typeof r.symbol === "string" && !!r.symbol
+      && (r.name == null || typeof r.name === "string") && typeof r.theme_id === "string"
+      && typeof r.theme === "string" && typeof r.in_focus === "boolean"
+      && Array.isArray(r.reasons) && r.reasons.length > 0 && r.reasons.every(v => typeof v === "string" && !!v);
+  };
+  const total = f.stock_total;
+  if (!total || !["US", "KR"].every(m => typeof total[m] === "number" && Number.isSafeInteger(total[m]) && Number(total[m]) >= 0))
+    return unavailable;
+  const counts = { US: total.US as number, KR: total.KR as number };
+  const legacy = !Object.prototype.hasOwnProperty.call(f, "all_stocks");
+  const rows = legacy ? f.stocks : f.all_stocks;
+  if (!Array.isArray(rows) || !rows.every(valid) || !f.stocks.every(valid)) return unavailable;
+  if (new Set(rows.map(focusKey)).size !== rows.length || new Set(f.stocks.map(focusKey)).size !== f.stocks.length) return unavailable;
+  for (const m of ["US", "KR"] as const) {
+    const mine = rows.filter(x => x.market === m);
+    const preview = f.stocks.filter(x => x.market === m);
+    if (legacy ? mine.length > counts[m] : mine.length !== counts[m]) return unavailable;
+    if (!legacy && (preview.length !== Math.min(3, mine.length) || preview.some((x, i) =>
+      focusKey(x) !== focusKey(mine[i]) || JSON.stringify(x.reasons) !== JSON.stringify(mine[i].reasons)))) return unavailable;
+  }
+  return { week, status: legacy ? "legacy" : "complete", rows, total: counts };
+}
+
+/** 최신 지표는 표시용으로만 결합. 현재 통과 목록에 없는 과거 후보도 유지한다. */
+export function projectWeekFocus<T extends { market: string; symbol: string }>(snapshot: WeekFocusSnapshot, current: T[]) {
+  const byKey = new Map(current.map(c => [focusKey(c), c]));
+  return snapshot.rows.map(stock => ({ stock, current: byKey.get(focusKey(stock)) ?? null }));
 }

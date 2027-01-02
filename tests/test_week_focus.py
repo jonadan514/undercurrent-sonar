@@ -30,3 +30,36 @@ def test_stocks_need_theme_and_reason_and_focus_first():
     assert stocks[0]["symbol"] == "010140" and stocks[0]["in_focus"] and stocks[0]["reasons"] == ["내부자 여러 명 매수"]
     assert {s["symbol"] for s in stocks} == {"010140", "009540", "123456"}
     assert week_reasons(b, cands)["KR:123456"] == ["밸류 LOW·성장"]
+
+
+def test_complete_snapshot_matches_preview_counts_and_reasons():
+    from src.analyzers.week_focus import focus_stock_snapshot
+    cands = [{"market": m, "symbol": str(i), "name": str(i)}
+             for m, n in (("US", 7), ("KR", 6)) for i in range(n)]
+    b = {"watchlist": {"added_keys": [f"{c['market']}:{c['symbol']}" for c in cands]},
+         "sentiment_heating": [{"market": "KR", "symbol": "5", "path": "보통→높음", "sentiment": "HOT"}]}
+    members = {("US", "ai"): {str(i) for i in range(7)}, ("KR", "ship"): {str(i) for i in range(6)}}
+    cands += [cands[0], {"market": "KR", "symbol": "X"}, {"market": "US", "symbol": "Y"}]
+    members[("KR", "ship")].add("X")
+    b["watchlist"]["added_keys"].append("US:Y")
+    preview, total, full = focus_stock_snapshot(b, cands, members, [], NAMES)
+    assert total == {"US": 7, "KR": 6}
+    assert len(full) == 13 and len(preview) == 6
+    assert preview == full[:3] + full[7:10]
+    assert full[-1]["reasons"] == ["신규 통과", "관심도 HOT 진입"]
+    assert len({(x["market"], x["symbol"]) for x in full}) == 13
+
+
+def test_hot_signal_uses_machine_value_and_legacy_localized_path():
+    rows = [{"market": "US", "symbol": "A", "path": "보통→높음"},
+            {"market": "US", "symbol": "B", "path": "WARM→HOT"},
+            {"market": "US", "symbol": "C", "path": "보통→높음", "sentiment": "HOT"},
+            {"market": "US", "symbol": "D", "path": "낮음→보통", "sentiment": "WARM"},
+            {"market": "US", "symbol": "E", "path": "WARM→HOT", "sentiment": "WARM"}]
+    assert week_reasons({"sentiment_heating": rows}, []) == {
+        f"US:{s}": ["관심도 HOT 진입"] for s in "ABC"}
+
+
+def test_empty_snapshot_is_valid_zero():
+    from src.analyzers.week_focus import focus_stock_snapshot
+    assert focus_stock_snapshot({}, [], {}, [], NAMES) == ([], {"US": 0, "KR": 0}, [])

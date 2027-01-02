@@ -1,7 +1,7 @@
 "use client";
 
 import { sectorKo } from "@/src/lib/sectorNames";
-import { weekSignalsFrom, type WeekSignals } from "@/src/lib/weekSignals";
+import { readWeekFocus, projectWeekFocus, focusKey, type WeekFocusSnapshot } from "@/src/lib/weekSignals";
 import { tierLabel } from "@/src/lib/valuation";
 import { classLabel } from "@/src/lib/quarterlyNames";
 import { usePathname, useRouter } from "next/navigation";
@@ -27,9 +27,10 @@ interface Candidate {
   piotroski: number | null;
   debt_ratio: number | null;
   interest_coverage: number | null;
-  cfo_positive_count: number;
+  cfo_positive_count: number | null;
   red_flags: string[];
-  regime_fit: "growth" | "dividend" | "neutral";
+  regime_fit: "growth" | "dividend" | "neutral" | null;
+  snapshot_only?: boolean;
   roe: number | null;
   current_price: number | null;
   // 밸류 지표. 이 목록의 다른 지표는 전부 "튼튼한가"를 보는데, 이 둘만 "싼가"를 본다.
@@ -472,7 +473,7 @@ export default function WatchlistPage() {
   const openCompany = (c: Candidate) => router.push(stockHref(c.market, c.symbol));
   const [showColumns, setShowColumns] = useState(false);
   const [focus, setFocus]           = useState(true);    // 이번 주 볼 후보(기본) / 전체 통과 목록
-  const [weekSignals, setWeekSignals] = useState<WeekSignals>(new Map());
+  const [weekFocus, setWeekFocus] = useState<WeekFocusSnapshot | null>(null);
   const [marketFilter, setMarketFilter] = useState<"ALL" | "US" | "KR">("ALL");
   const [regimeFilter, setRegimeFilter] = useState<"ALL" | "growth" | "dividend" | "neutral">("ALL");
   const [newOnly, setNewOnly] = useState(false);
@@ -521,9 +522,9 @@ export default function WatchlistPage() {
   const heating = new Map(shifts.map((s) => [`${s.market}:${s.symbol}`, `${s.prev_sentiment}→${s.sentiment}`]));
   const [heatingOnly, setHeatingOnly] = useState(false);
   useEffect(() => {
-    fetch("/api/briefing?limit=1").then((r) => r.json())
-      .then((d) => setWeekSignals(weekSignalsFrom(Array.isArray(d?.briefings) && d.briefings.length ? d.briefings[0] : null)))
-      .catch(() => setWeekSignals(new Map()));
+    fetch("/api/briefing?limit=1").then((r) => { if (!r.ok) throw new Error("브리핑 조회 실패"); return r.json(); })
+      .then((d) => setWeekFocus(readWeekFocus(Array.isArray(d?.briefings) && d.briefings.length ? d.briefings[0] : null)))
+      .catch(() => setWeekFocus(readWeekFocus(null)));
     fetch("/api/watchlist/narrative-shifts")
       .then((r) => r.json())
       .then((d) => setShifts(d.shifts ?? []))
@@ -608,6 +609,13 @@ export default function WatchlistPage() {
     load();
   };
 
+  // 후보와 선정 이유는 주간 브리핑에서 확정한다. 최신 스크리닝은 지표 표시용이다.
+  const focusRows: Candidate[] = weekFocus ? projectWeekFocus(weekFocus, candidates).map(({ stock, current }) =>
+    current ?? { market: stock.market, symbol: stock.symbol, name: stock.name ?? null,
+      market_cap: null, sector: null, piotroski: null, debt_ratio: null, interest_coverage: null,
+      cfo_positive_count: null, red_flags: [], regime_fit: null, roe: null, current_price: null,
+      snapshot_only: true, themes: [{ theme_id: stock.theme_id, label: null, quarterly: null }] }) : [];
+  const filterBase = (focus ? focusRows : candidates).filter(c => marketFilter === "ALL" || c.market === marketFilter);
   // 테마 흐름 판정은 현재 시장 범위에서 한다. 기준은 세 단계로 내려간다:
   //   label   - Quiet 라벨 또는 분기 "조용한 변화" 테마 (본래 기준)
   //   interim - 그런 테마가 없으면 "실적 ↑·주가 ↑ 아님" 테마 (라벨 전 대체 기준)
@@ -615,38 +623,25 @@ export default function WatchlistPage() {
   // 어느 기준인지 버튼 이름과 안내 문구에 그대로 적는다.
   const inMarket = candidates.filter((c) => marketFilter === "ALL" || c.market === marketFilter);
   const themesKnown = candidates.some((c) => Array.isArray(c.themes));
-  const countBy = (f: (t: ThemeRef) => boolean) => inMarket.filter((c) => (c.themes ?? []).some(f)).length;
+  const countBy = (f: (t: ThemeRef) => boolean) => filterBase.filter((c) => (c.themes ?? []).some(f)).length;
   const flowMode: "label" | "interim" | "any" = countBy(isFlowTheme) > 0 ? "label" : countBy(isInterimFlow) > 0 ? "interim" : "any";
   const flowTest = flowMode === "label" ? isFlowTheme : flowMode === "interim" ? isInterimFlow : null;
   const inTheme = (c: Candidate) => flowTest ? (c.themes ?? []).some(flowTest) : (c.themes ?? []).length > 0;
-  const themeCount = inMarket.filter(inTheme).length;
-  const heatingCount = inMarket.filter((c) => heating.has(`${c.market}:${c.symbol}`)).length;
-  const presetCounts = Object.fromEntries(PRESETS.map((p) => [p.key, inMarket.filter(p.test).length])) as Record<PresetKey, number>;
+  const themeCount = filterBase.filter(inTheme).length;
+  const heatingCount = filterBase.filter((c) => heating.has(`${c.market}:${c.symbol}`)).length;
+  const presetCounts = Object.fromEntries(PRESETS.map((p) => [p.key, filterBase.filter(p.test).length])) as Record<PresetKey, number>;
   const activePreset = PRESETS.find((p) => p.key === preset) ?? null;
 
   // 업종 중앙값은 필터를 건 목록이 아니라 시장 전체 후보로 낸다 - 필터에 따라 기준이 바뀌면 안 된다.
   const peerStats = useMemo(() => buildPeerStats(candidates), [candidates]);
 
-  // 목록에 넣는 이유 = 이번 주 새로 생긴 것(처음 87개였다 - 계속 유지되는 '실적 반전' 89개·라벨 테마 소속 전원·관심도 소폭 상승까지 세서).
-  // 그 밖의 것은 참고 칩으로만(contextFor).
-  const reasonsFor = (c: Candidate): string[] => {
-    const k = `${c.market}:${c.symbol}`;
-    const heat = heating.get(k) ?? "";
-    return [
-      ...(c.is_new === true ? [c.is_reentry ? "재진입" : "신규 통과"] : []),
-      ...(c.valuation_tier === "싼 편" && c.growth_tier === "성장" ? ["밸류 LOW·성장"] : []),
-      ...(heat.endsWith("HOT") ? ["관심도 HOT 진입"] : []),
-      ...(weekSignals.get(k) ?? []),
-    ];
-  };
-  const contextFor = (c: Candidate): string[] => {
-    const heat = heating.get(`${c.market}:${c.symbol}`) ?? "";
-    return [...((c.themes ?? []).some(isFlowTheme) ? ["라벨 붙은 테마"] : []), ...(heat && !heat.endsWith("HOT") ? ["관심도 상승"] : [])];
-  };
-  const isFocus = (c: Candidate) => (c.themes ?? []).length > 0 && reasonsFor(c).length > 0;
-  const focusCount = inMarket.filter(isFocus).length;
-  const filtered = candidates.filter((c) => {
-    if (focus && themesKnown && !searchQuery.trim() && !isFocus(c)) return false;   // 검색은 전체에서(아는 종목을 찾는 중)
+  const reasonMap = new Map(weekFocus?.rows.map(row => [focusKey(row), row.reasons]) ?? []);
+  const reasonsFor = (c: Candidate) => reasonMap.get(focusKey(c)) ?? [];
+  const contextFor = (c: Candidate): string[] =>
+    (c.themes ?? []).some(isFlowTheme) ? ["라벨 붙은 테마"] : [];
+  const focusCount = weekFocus?.total == null ? null : marketFilter === "ALL"
+    ? weekFocus.total.US + weekFocus.total.KR : weekFocus.total[marketFilter];
+  const filtered = (focus ? focusRows : candidates).filter((c) => {
     if (marketFilter !== "ALL" && c.market !== marketFilter) return false;
     if (themeOnly && !inTheme(c)) return false;
     if (heatingOnly && !heating.has(`${c.market}:${c.symbol}`)) return false;
@@ -722,7 +717,7 @@ export default function WatchlistPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 6, whiteSpace: "nowrap", flexWrap: "wrap", rowGap: 3 }}>
           <span style={{ color: TEXT_MUTED, fontSize: 11, fontWeight: 600 }}>{c.market}</span>
           <span style={{ fontWeight: 700, color: TEXT_PRIMARY }}>{c.symbol}</span>
-          {c.is_new === true && (
+          {!focus && c.is_new === true && (
             <span
               // first_seen은 이력 기록이 쌓이기 시작한 뒤로만 알 수 있다 - 실제
               // 첫 통과일이 그보다 이전일 수 있어 "최초"라고 단정하지 않는다.
@@ -740,10 +735,11 @@ export default function WatchlistPage() {
           {(inList || isTurnaround(c)) && (
             <TagBadges tags={[...(inList ? ["my"] : []), ...(isTurnaround(c) ? ["turnaround"] : [])]} />
           )}
-          {focus && reasonsFor(c).filter((r) => !["신규 통과", "재진입"].includes(r)).map((r) => (
+          {focus && reasonsFor(c).map((r) => (
             <span key={r} style={{ fontSize: 10.5, color: r === "계약 해지" || r === "8-K 주의" ? BAD : TEXT_SECONDARY,
               border: `1px solid ${r === "계약 해지" || r === "8-K 주의" ? BAD + "55" : BORDER_CTRL}`, padding: "1px 5px" }}>{r}</span>
           ))}
+          {c.snapshot_only && <span style={{fontSize: 11, color: TEXT_MUTED}}>브리핑 당시 후보 · 현재 통과 목록에 없음</span>}
           {focus && contextFor(c).map((r) => (
             <span key={r} title="참고 - 이것만으로는 '이번 주 볼 후보'에 넣지 않음" style={{ fontSize: 10.5, color: TEXT_FAINT }}>{r}</span>
           ))}
@@ -804,19 +800,19 @@ export default function WatchlistPage() {
 
   // 후보가 275종목이라 목록만으로는 이번 주에 뭐가 달라졌는지 안 보인다.
   // 순위를 만들지 않으면서 "먼저 볼 것"을 주는 방법 - 이번 회차 신규만 따로 센다.
-  const newCount = candidates.filter((c) => c.is_new === true).length;
-  const newKnown = candidates.some((c) => c.is_new !== null && c.is_new !== undefined);
+  const newCount = filterBase.filter((c) => c.is_new === true).length;
+  const newKnown = filterBase.some((c) => c.is_new !== null && c.is_new !== undefined);
 
   // "탄탄한데 싸기도 한 것" - 이 목록은 이미 재무 필터를 통과한 종목만 있으니,
   // 밸류 하위 1/3을 걸면 그게 바로 새 아이디어를 찾기 시작할 자리가 된다.
   // 밸류 컬럼이 아직 채워지지 않았으면(스크립트 미실행) 버튼을 아예 숨긴다.
-  const cheapCount = candidates.filter((c) => c.valuation_tier === "싼 편").length;
-  const tierKnown = candidates.some((c) => c.valuation_tier != null);
+  const cheapCount = filterBase.filter((c) => c.valuation_tier === "싼 편").length;
+  const tierKnown = filterBase.some((c) => c.valuation_tier != null);
 
   // 재무 필터가 못 거르는 것 - 무차입 흑자인데 매출이 3년째 주는 기업. "싼 편만"과
   // 나란히 둬야 그 조합(싸면서 안 자라는 것)이 눈에 보인다(SPEC_watchlist_growth.md).
-  const growingCount = candidates.filter((c) => c.growth_tier === "성장").length;
-  const growthKnown = candidates.some((c) => c.growth_tier != null);
+  const growingCount = filterBase.filter((c) => c.growth_tier === "성장").length;
+  const growthKnown = filterBase.some((c) => c.growth_tier != null);
 
   return (
     // 외형 점검(2026-10-21): 페이지 전체가 고정폭 글꼴이라 한글 자간이 벌어져 다른 화면과 딴판이었다 - 기본 글꼴 + 숫자만 폭 고정(tabular-nums).
@@ -835,11 +831,11 @@ export default function WatchlistPage() {
       {loadError && <p role="alert" className="mb-3 text-sm" style={{color:CAUTION}}>목록을 불러오지 못했습니다. <button onClick={load} className="underline">다시 시도</button></p>}
       {tab === "candidates" && !loadError && (
         <>
-          {themesKnown && (
+          {!loading && (
             <div style={{ marginBottom: 12 }}>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {([[true, `이번 주 볼 후보 (${focusCount})`], [false, `전체 통과 목록 (${inMarket.length})`]] as const).map(([v, label]) => (
-                  <button key={String(v)} onClick={() => setFocus(v)} style={{
+                {([[true, `이번 주 볼 후보 (${focusCount ?? "—"})`], [false, `전체 통과 목록 (${inMarket.length})`]] as const).map(([v, label]) => (
+                  <button key={String(v)} onClick={() => { setFocus(v); if (v) setSearchQuery(""); }} style={{
                     background: focus === v ? ACCENT + "20" : "transparent", color: focus === v ? ACCENT : TEXT_MUTED,
                     border: `1px solid ${focus === v ? ACCENT + "50" : BORDER_CTRL}`, padding: "5px 12px", fontSize: 12.5, fontWeight: focus === v ? 700 : 400, cursor: "pointer",
                   }}>{label}</button>
@@ -847,9 +843,10 @@ export default function WatchlistPage() {
               </div>
               <p style={{ fontSize: 12, color: TEXT_MUTED, marginTop: 6, lineHeight: 1.5 }}>
                 {focus
-                  ? "재무 필터 통과 + 테마 소속 + 이번 주에 생긴 이유가 있는 종목. 이유는 이름 옆에 - 순위 아님."
+                  ? `브리핑 기준 ${weekFocus?.week ?? "확인 중"} · 선정 이유는 브리핑과 동일, 재무 지표는 최신 스크리닝 기준.`
                   : "재무 필터(F-Score·ROE·이자보상·부채비율)를 통과한 전부 - 순위 없음."}
               </p>
+              {focus && weekFocus?.status === "legacy" && weekFocus.rows.length < (weekFocus.total?.US ?? 0) + (weekFocus.total?.KR ?? 0) && <p role="status" style={{ fontSize: 12, color: WARN }}>기존 브리핑에는 전체 명단이 저장되지 않아 미리보기 {focusRows.filter(c => marketFilter === "ALL" || c.market === marketFilter).length}종목만 표시합니다. 다음 브리핑 생성 후 전체 명단을 확인할 수 있습니다.</p>}
             </div>
           )}
           {/* 검색 - 275종목 중 아는 티커/이름을 바로 찾는다. 다른 필터(신규만/싼 편만
@@ -859,7 +856,7 @@ export default function WatchlistPage() {
             <Search size={14} style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: TEXT_MUTED, pointerEvents: "none" }} />
             <input
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => { setSearchQuery(e.target.value); if (e.target.value.trim()) setFocus(false); }}
               placeholder="티커 또는 종목명 검색"
               style={{
                 width: "100%", boxSizing: "border-box", padding: "7px 30px",
@@ -1020,10 +1017,14 @@ export default function WatchlistPage() {
           </div>
           </>)}
 
-          {loading ? (
+          {(loading || (focus && !weekFocus)) ? (
             <div style={{ color: TEXT_MUTED, textAlign: "center", padding: 60 }}>불러오는 중...</div>
           ) : sorted.length === 0 ? (
-            candidates.length === 0
+            focus && weekFocus?.status === "unavailable"
+              ? <EmptyState title="주간 후보를 확인할 수 없습니다" hint="브리핑 조회 또는 생성을 확인하거나 전체 통과 목록을 선택하세요." />
+              : focus && focusCount === 0
+              ? <EmptyState title="이번 주 볼 후보가 없습니다" hint="전체 통과 목록에서 다른 종목을 확인할 수 있습니다." />
+              : !focus && candidates.length === 0
               ? <EmptyState title="스크리닝 데이터가 없습니다" hint="매주 월요일 아침(일요일 밤 실행) 재무 필터 스크리닝 뒤 표시됩니다." />
               : searchQuery.trim()
                 ? <EmptyState title="일치하는 종목이 없습니다" hint={`재무 필터 통과 후보 ${candidates.length}종목 안에서만 찾습니다. 후보 밖 종목은 공통 종목 검색을 사용하세요.`} />
@@ -1085,7 +1086,7 @@ export default function WatchlistPage() {
                         <span>시총 {formatCap(c.market, c.market_cap)}</span>
                         <span>부채 <MetricOrNote value={c.debt_ratio} note={c.data_notes?.debt} format={(v) => `${v}%`} /></span>
                         <span>이자보상 <MetricOrNote value={c.interest_coverage} note={c.data_notes?.interest} format={(v) => v.toFixed(1) + "x"} /></span>
-                        <RegimeBadge fit={c.regime_fit} />
+                        {c.regime_fit ? <RegimeBadge fit={c.regime_fit} /> : "—"}
                       </div></details>
                     </div>
                   );
@@ -1139,7 +1140,7 @@ export default function WatchlistPage() {
                         <td style={{ padding: "8px 8px" }}>
                           {renderGrowth(c)}
                         </td>
-                        <td className={showColumns ? "table-cell" : "hidden"} style={{ padding: "8px 8px" }}><RegimeBadge fit={c.regime_fit} /></td>
+                        <td className={showColumns ? "table-cell" : "hidden"} style={{ padding: "8px 8px" }}>{c.regime_fit ? <RegimeBadge fit={c.regime_fit} /> : "—"}</td>
                         <td className="hidden sm:table-cell" style={{ padding: "8px 8px" }} onClick={(e) => e.stopPropagation()}>
                           <button
                             onClick={() => !inList && addToWatchlist(c)}

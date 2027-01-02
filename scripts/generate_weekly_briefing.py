@@ -73,12 +73,14 @@ def _require_turso() -> None:
         sys.exit(1)
 
 
-def turso_exec(sql: str, args: list | None = None) -> list[dict]:
+def turso_exec(sql: str, args: list | None = None, *, strict: bool = False) -> list[dict]:
     _require_turso()
     try:
         return _turso_query(sql, args)
     except Exception as e:
         logger.warning("Turso 실패 (%s): %s", sql[:50], type(e).__name__)
+        if strict:
+            raise
         return []
 
 
@@ -761,8 +763,9 @@ def get_sentiment_week(week: str) -> list[dict]:
             heating.append({
                 "market": market, "symbol": symbol, "name": names.get(key),
                 "path": f"{SENTIMENT_KO.get(prev, prev)}→{SENTIMENT_KO.get(now, now)}",
+                "sentiment": now,
             })
-    return heating[:10]
+    return heating  # 표시 한도는 소비 화면에서 적용; 선정 신호는 자르지 않는다.
 
 
 def get_theme_label_changes() -> dict:
@@ -1069,7 +1072,7 @@ def comment_facts(b: dict) -> dict:
 def get_week_focus(b: dict) -> dict | None:
     """브리핑 맨 위 '이번 주 볼 것'(2026-11-15, src/analyzers/week_focus.py) - 라벨 테마와 테마 소속·이번 주 이유가 있는 후보.
     아래 칸들에서 모으기만 한다. 실패하면 None(그 칸만 빠진다)."""
-    from src.analyzers.week_focus import focus_stocks, focus_themes
+    from src.analyzers.week_focus import focus_stock_snapshot, focus_themes
     try:
         rows = []
         for mk in ("US", "KR"):
@@ -1077,32 +1080,33 @@ def get_week_focus(b: dict) -> dict | None:
             rows += [{"market": mk, "theme_id": r["theme_id"], "label": r["label"], "news": r["news_arrow"],
                       "earn": r["earn_arrow"], "price": r["price_arrow"], "week_start": r["week_start"]} for r in turso_exec(
                 "SELECT theme_id, label, news_arrow, earn_arrow, price_arrow, week_start FROM theme_signals WHERE market = ? AND week_start = "
-                "(SELECT MAX(week_start) FROM theme_signals WHERE market = ? AND earn_arrow IS NOT NULL)", [mk, mk])]
+                "(SELECT MAX(week_start) FROM theme_signals WHERE market = ? AND earn_arrow IS NOT NULL)", [mk, mk], strict=True)]
         names = load_theme_names()
         themes = focus_themes(rows, names)
-        cands = turso_exec("SELECT market, symbol, name, valuation_tier, growth_tier FROM watchlist_candidates")
-        stocks, total = focus_stocks(b, cands, get_theme_members(), themes, names)
+        cands = turso_exec("SELECT market, symbol, name, valuation_tier, growth_tier FROM watchlist_candidates", strict=True)
+        stocks, total, all_stocks = focus_stock_snapshot(b, cands, get_theme_members(strict=True), themes, names)
         kr_names = kr_name_table()
-        for x in stocks:
+        for x in all_stocks:
             if x["market"] == "KR" and (not x.get("name") or x["name"] == x["symbol"]):
                 x["name"] = kr_names.get(f"KR:{x['symbol']}", x["symbol"])
-        return {"themes": themes, "stocks": stocks, "stock_total": total,
+        return {"themes": themes, "stocks": stocks, "stock_total": total, "all_stocks": all_stocks,
                 "week_start": max((r.get("week_start") or "" for r in rows), default=None) or None}
     except Exception as e:  # noqa: BLE001
         logger.warning("이번 주 볼 것 실패: %s", type(e).__name__)
         return None
 
 
-def get_theme_members() -> dict[tuple[str, str], set[str]]:
-    """(시장, 테마) -> 소속 종목 - 테마마다 가장 최근 승인 run(interest_tags_names의 'theme'과 같은 기준). 실패하면 빈 표."""
+def get_theme_members(*, strict: bool = False) -> dict[tuple[str, str], set[str]]:
+    """(시장, 테마) -> 소속 종목 - 테마마다 가장 최근 승인 run(interest_tags_names의 'theme'과 같은 기준). 기본은 실패 시 빈 표; strict는 오류 전파."""
     out: dict[tuple[str, str], set[str]] = {}
     try:
         for r in turso_exec("SELECT m.market, m.theme_id, m.ticker FROM theme_members m WHERE m.approved = 1 "
                             "AND m.run_id = (SELECT MAX(run_id) FROM theme_members t WHERE t.theme_id = m.theme_id "
-                            "AND t.market = m.market AND t.approved = 1)"):
+                            "AND t.market = m.market AND t.approved = 1)", strict=strict):
             out.setdefault((r["market"], r["theme_id"]), set()).add(r["ticker"])
     except Exception:  # noqa: BLE001
-        pass
+        if strict:
+            raise
     return out
 
 
